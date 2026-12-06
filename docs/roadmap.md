@@ -7,7 +7,7 @@
 
 ---
 
-## 1. 当前状态快照（2026-12-06）
+## 1. 当前状态快照（2026-12-06，第二轮后）
 
 **产品形态**
 
@@ -21,16 +21,17 @@
 | 模块 | 状态 |
 |---|---|
 | Flow 引擎、过滤/处理器、模板渲染 | ✅ 已实现 + 单测 |
-| 投递队列与 worker（租约、重试、优雅关闭） | ✅ 已实现 + 单测；SQL 语义有集成测试，待 CI 首次运行 |
-| Telegram Source（实时、历史补拉、编辑补发、媒体下载、HTTP/SOCKS 代理） | ✅ 已实现；真实账号联调为主要验证方式 |
+| 投递队列与 worker（租约、重试、优雅关闭、消息补处理） | ✅ 已实现 + 单测；SQL 语义由 CI 的 PostgreSQL 集成测试覆盖 |
+| Telegram Source（gotd/td v0.177；实时、历史补拉、编辑补发、媒体下载、HTTP/SOCKS 代理、异常自动重启） | ✅ 已实现；真实账号联调为主要验证方式 |
 | 9 个 Sink 插件 + 媒体能力矩阵 | ✅ 已实现 + 单测；真实渠道联调待做 |
 | AI 整理、聊天归档 | ✅ 已实现 + 单测；真实 AI 供应商联调待做 |
-| 管理后台（Vue 3 + Naive UI） | ✅ 已实现，构建与前端单测通过 |
-| CI（格式、vet、race、PostgreSQL 集成测试、漏洞扫描、多架构镜像） | ✅ 已配置，待首次运行确认 |
+| 管理后台（Vue 3 + Naive UI；HttpOnly Cookie 会话、CSP） | ✅ 已实现，构建与前端单测通过 |
+| 可观测（`/healthz`、`/readyz`、`/api/v1/metrics`） | ✅ 已实现 + 单测 |
+| CI（格式、vet、race、PostgreSQL 集成测试、漏洞扫描、多架构镜像） | ✅ 已运行通过并发布镜像 |
 
 ---
 
-## 2. 本轮：加固冲刺（2026-12，已完成）
+## 2. 第一轮：加固冲刺（2026-12，已完成）
 
 范围由 2026-12-06 的项目审查确定：暂缓新功能，先补安全边界、投递可靠性、测试基建与文档。
 
@@ -66,37 +67,50 @@
 - 服务崩溃重启时，当时处于 processing 的任务会被计一次尝试后重新排队。
 - docker-compose 新增命名卷 `tmf-data`；此前未挂载数据目录的部署，旧容器内的本地媒体不会自动迁移。
 
-**本轮未能本地验证、需在 CI 或部署时确认**
+**验证情况**
 
-- [~] 新增的 SQL（租约写回、回收计数、运行锁确认）与历史集成测试：本机无 PostgreSQL，待 CI 首次运行。
-- [~] Dockerfile 预建数据目录的镜像构建：本机无 Docker，待 CI 构建镜像时确认。
-- [~] 前端分包调整只做了构建验证，未在浏览器中逐页回归。
-
----
-
-## 3. 下一步候选（按推荐顺序）
-
-1. **可观测与自愈**：`/readyz`（数据库、运行锁、最老 pending 任务年龄）、基础指标（队列积压、dead 数、runner 状态）；Telegram runner 异常退出后按退避自动重启（需真实账号验证）。
-2. **ingest 对账**：定期重跑近期决策为 `dispatch_rolled_back` / `dispatch_not_started` / `commit_unknown` / `flow_load_failed` 的消息，限制次数。
-3. **升级 gotd/td**（当前 v0.154，上游已到 v0.177）：单独一轮兼容性验证，关注 Telegram layer 变化。
-4. **会话改为 HttpOnly Cookie + 管理后台 CSP**：当前浏览器会话 token 存 localStorage（有效期 30 天）。需要同时处理 CSRF。
-5. **前端整理**：FlowPage 拆分（草稿状态、画布操作、旧规则编辑）、时间格式化去重、eslint/prettier、naive-ui 按需注册以消除大 chunk 告警。
-6. **真实环境验收**：真实渠道、真实 AI 供应商、Telegram 断线追平与历史补拉（见 `docs/archive/roadmap-chat-archive.md` 第 13 节验证清单）。
-7. **新能力**（需另行确认）：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
+- [x] 新增 SQL 与历史集成测试已在 CI 的 PostgreSQL 服务上运行通过（首次运行发现并修复了一处空队列查询问题）。
+- [x] Dockerfile 预建数据目录的多架构镜像已由 CI 构建并发布。
+- [~] 前端改动只做了构建、单测与产物静态检查，未在浏览器中逐页回归（见第 3 节）。
 
 ---
 
-## 4. 已知限制与技术债
+## 3. 第二轮：可观测、升级与前端整理（2026-12，已完成）
+
+- [x] `/readyz` 就绪检查（数据库、单实例锁）与 `/api/v1/metrics` Prometheus 指标（队列积压、dead 数、最早待处理等待时长、监听源状态）。
+- [x] Telegram 账号监听异常退出后按指数退避自动重启（1 分钟起，最长 30 分钟）。
+- [x] 消息补处理：每 5 分钟重新处理 12 小时内落库后没有处理决策、或最近一次因瞬时原因失败的消息，单条最多 3 次。
+- [x] 依赖升级：gotd/td v0.154 → v0.177（适配新的社区会话类型）、pgx、goose、minio-go、golang.org/x/*、quic-go；Go 提升到 1.26.11；前端小版本升级。漏洞扫描清零。
+- [x] 浏览器会话改为 HttpOnly + SameSite=Strict Cookie，写操作需携带 `X-TMF-Request` 头防 CSRF；管理后台统一设置 CSP、`X-Frame-Options` 等安全头。
+- [x] FlowPage 拆分（`useFlowDraft`、`useFlowRuleToggle`、`utils/flowLabels`），运行时间格式化去重。
+- [x] Naive UI 改为按需自动引入，首屏预加载 JS 由约 1.2 MB 降到约 0.58 MB，不再有超过 600 KB 的 chunk。
+
+**升级注意**：浏览器会话改为 Cookie 后，升级后需要重新登录一次；脚本调用管理 API 请使用 API Token。
+
+**需要在浏览器中回归的点**（本机无法启动带数据库的完整服务）：登录、退出、改密后跳转；Flow 编排页的新建/选择/模板创建、连线增删、拖动位置、未保存修改提示与开关切换；各页面 Naive UI 组件显示是否正常；浏览器控制台是否有 CSP 拦截报错。
+
+---
+
+## 4. 下一步候选（按推荐顺序）
+
+1. **浏览器回归与真实环境验收**：上面列出的前端回归点；真实渠道、真实 AI 供应商、Telegram 断线追平与历史补拉（见 `docs/archive/roadmap-chat-archive.md` 第 13 节验证清单）。
+2. **前端主版本升级**（由 dependabot 提出）：Vite 8、Pinia 4、vue-router 5、TypeScript 7，需逐个评估破坏性变更。
+3. **镜像版本标签**：发布 `latest` / 语义化版本别名，compose 默认固定版本而非 `nightly`。
+4. **新能力**：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
+5. **前端规范工具**：eslint/prettier（会产生大面积格式改动，宜单独一轮）。
+
+---
+
+## 5. 已知限制与技术债
 
 - 投递语义为 at-least-once：消息与投递任务幂等，但外部渠道可能收到重复消息（例如回收后的重试），且可能乱序。
 - Telegram updates 状态只在内存：停机窗口内的实时更新依赖启动补漏（历史补拉开关）追平。
 - 登录失败锁定在反向代理后面需要配置 `server.trusted_proxies`，否则所有访问者共用一个来源。
 - 镜像标签只有 `nightly` 与 `v*`；compose 默认跟随 `nightly`，生产环境建议固定版本标签。
-- `@types/qrcode` 位于前端 `dependencies`（应为 devDependencies），不影响产物。
 
 ---
 
-## 5. 关键约束速查（改代码前必读）
+## 6. 关键约束速查（改代码前必读）
 
 - **依赖方向**：domain 不依赖 api/storage/plugin/infra；api 不碰 GORM；plugin/sink 不查库；plugin/source 不跑过滤；dispatch 不解析 Telegram 原始消息。
 - **gotd/td** 只在 `infra/telegram` 与 `plugin/source/telegram`；**GORM** 只在 `internal/storage`，repository 返回 domain。
@@ -109,7 +123,7 @@
 
 ---
 
-## 6. 环境与运维备忘
+## 7. 环境与运维备忘
 
 - 托管 PostgreSQL（如 Supabase）请使用 session 模式连接（端口 5432），不要用事务池（6543）：会触发预处理语句冲突 `42P05`，且 session 级 advisory lock（单实例锁）在事务池下无效。仍偶发 `42P05` 时在 DSN 末尾加 `default_query_exec_mode=simple_protocol`。
 - 自定义 schema 通过数据库角色的默认 `search_path` 生效。
@@ -124,7 +138,7 @@ curl http://localhost:8080/healthz
 
 ---
 
-## 7. 归档文档
+## 8. 归档文档
 
 | 文件 | 内容 |
 |---|---|
