@@ -15,7 +15,6 @@ const router = useRouter()
 const summary = ref<DashboardSummary | null>(null)
 const loading = ref(false)
 const windowHours = 24
-const checklistCollapsed = ref(false)
 const aiStats = computed(() => ({
   total: summary.value?.ai?.runs ?? 0,
   profiles: summary.value?.ai?.profiles ?? 0,
@@ -101,11 +100,8 @@ const checklistDoneCount = computed(() => checklistItems.value.filter((i) => i.d
 const checklistAllDone = computed(
   () => checklistItems.value.length > 0 && checklistItems.value.every((i) => i.done || i.optional),
 )
-const showChecklist = computed(() => {
-  if (!checklistItems.value.length) return false
-  if (checklistAllDone.value && checklistCollapsed.value) return false
-  return true
-})
+// 必需项全部完成后不再展示；之后若有项目失效（如账号停用），清单会自动重新出现。
+const showChecklist = computed(() => checklistItems.value.length > 0 && !checklistAllDone.value)
 
 async function load() {
   if (!auth.canEnter) {
@@ -115,10 +111,6 @@ async function load() {
   try {
     const sum = await dashboardApi.summary(windowHours)
     summary.value = sum
-    if (sum.setup && checklistAllDone.value) {
-      // 全部完成后默认折叠，用户仍可展开。
-      checklistCollapsed.value = true
-    }
   } catch (e) {
     message.error('加载失败：' + errText(e))
   } finally {
@@ -133,19 +125,9 @@ onMounted(load)
   <n-spin :show="loading">
     <n-card v-if="showChecklist" class="panel checklist-card" title="首次配置检查清单">
       <template #header-extra>
-        <n-space size="small">
-          <n-tag size="small" :bordered="false" type="info">
-            {{ checklistDoneCount }}/{{ checklistItems.length }}
-          </n-tag>
-          <n-button
-            v-if="checklistAllDone"
-            size="tiny"
-            quaternary
-            @click="checklistCollapsed = true"
-          >
-            收起
-          </n-button>
-        </n-space>
+        <n-tag size="small" :bordered="false" type="info">
+          {{ checklistDoneCount }}/{{ checklistItems.length }}
+        </n-tag>
       </template>
       <n-text depth="3" class="checklist-hint">
         非阻断引导：完成下列项即可跑通 Source → Flow → 渠道 的实时转发。可随时跳过。
@@ -167,15 +149,6 @@ onMounted(load)
         </div>
       </div>
     </n-card>
-    <n-alert
-      v-else-if="checklistAllDone && checklistCollapsed"
-      type="success"
-      class="panel checklist-done"
-      :bordered="false"
-      title="首次配置已完成"
-    >
-      <n-button size="tiny" text type="primary" @click="checklistCollapsed = false">展开检查清单</n-button>
-    </n-alert>
 
     <!-- 主统计瓷砖 -->
     <div class="tiles">
@@ -413,9 +386,6 @@ onMounted(load)
 .check-link {
   font-size: 12px;
   color: var(--clay-primary);
-}
-.checklist-done {
-  margin-bottom: 12px;
 }
 
 .overview {
