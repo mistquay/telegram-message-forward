@@ -8,6 +8,7 @@ import ClayIcon from '@/components/ClayIcon.vue'
 import { flowToLinearFlow, flowsApi, sinksApi } from '@/api/client'
 import type { Capabilities, LinearFlow, Sink, SinkDescriptor } from '@/types'
 import { errText } from '@/utils/error'
+import { formatRuntimeTime } from '@/utils/flowLabels'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -88,16 +89,6 @@ function mediaSummary(caps: Capabilities): string {
   if (caps.supports_audio) legacy.push('audio')
   if (caps.supports_video) legacy.push('video')
   return legacy.join(' / ') || '文本降级'
-}
-
-function formatRuntimeTime(value?: string): string {
-  if (!value) return ''
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
 }
 
 function successRate(row: Sink): string {

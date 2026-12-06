@@ -8,6 +8,7 @@ import ClayIcon from '@/components/ClayIcon.vue'
 import { accountsApi, flowToLinearFlow, flowsApi, sourcesApi } from '@/api/client'
 import type { Account, LinearFlow, Source } from '@/types'
 import { errText } from '@/utils/error'
+import { formatRuntimeTime } from '@/utils/flowLabels'
 
 type SourceKind = 'telegram' | 'rss' | 'webhook'
 
@@ -120,16 +121,6 @@ function runnerStatusType(source: Source): 'success' | 'warning' | 'error' | 'de
   if (!source.enabled) return 'default'
   if (source.runner_status === 'error') return 'error'
   return source.runner_status === 'running' ? 'success' : 'warning'
-}
-
-function formatRuntimeTime(value?: string): string {
-  if (!value) return ''
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
 }
 
 async function toggle(row: Source, value: boolean) {

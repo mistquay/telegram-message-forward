@@ -9,12 +9,11 @@ import ConditionEditor from '@/components/filters/ConditionEditor.vue'
 import SharedFilterDetails from '@/components/filters/SharedFilterDetails.vue'
 import FlowPreviewPanel from '@/components/flow/FlowPreviewPanel.vue'
 import FlowTopology from '@/components/flow/FlowTopology.vue'
-import { conditionSummary, cloneConditions } from '@/utils/filterConditions'
+import { conditionSummary } from '@/utils/filterConditions'
 import FlowCanvas from '@/components/flow/FlowCanvas.vue'
 import RouteInspector from '@/components/flow/RouteInspector.vue'
 import ResourceShelf from '@/components/flow/ResourceShelf.vue'
 import type {
-  CanvasConnection,
   CanvasEdgeInput,
   CanvasNodeInput,
   FilterNodeData,
@@ -24,7 +23,6 @@ import type {
   SourceNodeData,
 } from '@/components/flow/types'
 import { filtersApi, flowsApi, sinksApi } from '@/api/client'
-import { applyPatchToFlowGraph } from '@/utils/flowGraph'
 import {
   FLOW_TEMPLATES,
   buildFlowFromTemplate,
@@ -32,14 +30,13 @@ import {
   type FlowTemplateId,
 } from '@/utils/flowTemplates'
 import { useFlowBoard } from '@/composables/useFlowBoard'
+import { cloneFlow, flowBodyOf, useFlowDraft } from '@/composables/useFlowDraft'
+import { useFlowRuleToggle } from '@/composables/useFlowRuleToggle'
 import { useForwardingGraph } from '@/composables/useForwardingGraph'
 import type {
   ConditionConfig,
   Filter,
   Flow,
-  FlowEdge,
-  FlowNode,
-  FlowNodeType,
   LinearFlow,
   ProcessorConfig,
   RuleItemDescriptor,
@@ -47,9 +44,16 @@ import type {
   Sink,
   SinkDescriptor,
   Source,
-  RuleTarget,
 } from '@/types'
 import { errText } from '@/utils/error'
+import {
+  defaultsFor,
+  draftLinkLabel,
+  sinkDeliveryLabel,
+  sourceAccountLabel as formatSourceAccountLabel,
+  sourceRuntimeLabel,
+  sourceTypeLabel,
+} from '@/utils/flowLabels'
 
 const router = useRouter()
 const route = useRoute()
@@ -62,9 +66,24 @@ const ruleMeta = shallowRef<RuleMeta>({ conditions: [], processors: [] })
 const sinkDescriptors = shallowRef<SinkDescriptor[]>([])
 const filters = shallowRef<Filter[]>([])
 const flows = shallowRef<Flow[]>([])
-const flowDraft = ref<Flow | null>(null)
-const flowError = shallowRef('')
-const flowDraftBaseline = shallowRef('null')
+const {
+  flowDraft,
+  flowError,
+  flowDraftDirty,
+  draftHasNodes,
+  draftEdgeCountByNode,
+  draftEdges,
+  rememberFlowDraftBaseline,
+  loadDraft,
+  patchDraftBaseline,
+  draftNodes,
+  nextNodePosY,
+  addNode,
+  connectDraftNodes,
+  moveDraftNode,
+  removeDraftEdge,
+  removeDraftNode,
+} = useFlowDraft({ createEmptyDraft: emptyFlowDraft, message })
 const editorActive = shallowRef(false)
 const activeFlowId = shallowRef<number | null>(null)
 const selectedSourceToAdd = shallowRef<number | null>(null)
@@ -99,7 +118,6 @@ const selectedDraftNode = computed(() => {
 const selectedDraftNodeUsesSharedFilters = computed(() =>
   selectedDraftNode.value?.type === 'filter' && Boolean(selectedDraftNode.value.config.filter_ids?.length),
 )
-const flowDraftDirty = computed(() => draftSnapshot() !== flowDraftBaseline.value)
 
 function draftStateClass(id: number): string {
   if (!editorActive.value || !selection.value) return ''
@@ -166,53 +184,16 @@ function filterName(id: number): string {
   return filterNameById.value.get(id) ?? `过滤器 #${id}`
 }
 
-function sourceTypeLabel(source: Source): string {
-  if (source.type === 'rss') return 'RSS'
-  if (source.type === 'webhook') return 'Webhook'
-  const displayType = source.config?.display_type
-  if (typeof displayType === 'string' && displayType) return displayType
-  return 'Telegram'
-}
-
 function sourceAccountLabel(source: Source): string {
-  if (source.type === 'rss') return 'RSS'
-  if (source.type === 'webhook') return 'Webhook'
-  const name = accountNameById.value.get(source.account_id)
-  return name ? `${name} (#${source.account_id})` : `账号 #${source.account_id}`
+  return formatSourceAccountLabel(source, accountNameById.value.get(source.account_id))
 }
 
 function sourceOptionLabel(source: Source): string {
   return `${source.name} · ${sourceTypeLabel(source)} · ${sourceAccountLabel(source)} · ${source.peer_type}/${source.peer_id}`
 }
 
-function formatRuntimeTime(value?: string): string {
-  if (!value) return ''
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
-}
-
-function sourceRuntimeLabel(source: Source): string {
-  if (!source.enabled) return '未启用'
-  if (source.runner_status === 'running') {
-    return source.runner_recent_message_at ? `运行中 · 最近 ${formatRuntimeTime(source.runner_recent_message_at)}` : '运行中'
-  }
-  return source.runner_last_error ? `未运行 · ${source.runner_last_error}` : '未运行'
-}
-
 function sinkTypeLabel(sink: Sink): string {
   return sinkTypeLabelByType.value.get(sink.type) ?? sink.type
-}
-
-function sinkDeliveryLabel(sink: Sink): string {
-  const total = sink.observability?.delivery_total_24h ?? 0
-  if (!total) return '24h 无投递'
-  const success = sink.observability?.delivery_success_24h ?? 0
-  const rate = Math.round((sink.observability?.success_rate_24h ?? 0) * 100)
-  return `24h ${rate}% · ${success}/${total}`
 }
 
 function sourceRuleCount(sourceId: number): number {
@@ -225,14 +206,6 @@ function sinkRuleCount(sinkId: number): number {
 
 function processorLabel(type: string): string {
   return processorLabelByType.value.get(type) ?? type
-}
-
-function defaultsFor(desc?: RuleItemDescriptor): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const field of desc?.fields ?? []) {
-    if (field.default !== undefined) out[field.key] = field.default
-  }
-  return out
 }
 
 function processorDescriptor(type: string): RuleItemDescriptor | undefined {
@@ -407,19 +380,8 @@ const canvasEdges = computed<CanvasEdgeInput[]>(() => {
   return out
 })
 
-// 聚焦编辑实时状态：按草稿连线统计每个节点的入线/出线，连线增删立即反映到节点卡片。
-const draftEdgeCountByNode = computed(() => {
-  const counts = new Map<number, number>()
-  for (const edge of flowDraft.value?.edges ?? []) {
-    counts.set(edge.from_node_id, (counts.get(edge.from_node_id) ?? 0) + 1)
-    counts.set(edge.to_node_id, (counts.get(edge.to_node_id) ?? 0) + 1)
-  }
-  return counts
-})
-
-function draftLinkLabel(nodeId: number): string {
-  const count = draftEdgeCountByNode.value.get(nodeId) ?? 0
-  return count ? `已连 ${count} 条线` : '未连线'
+function draftNodeLinkLabel(nodeId: number): string {
+  return draftLinkLabel(draftEdgeCountByNode.value.get(nodeId) ?? 0)
 }
 
 const draftSourceNodes = computed<CanvasNodeInput<SourceNodeData>[]>(() =>
@@ -437,7 +399,7 @@ const draftSourceNodes = computed<CanvasNodeInput<SourceNodeData>[]>(() =>
         enabled: source?.enabled ?? false,
         running: source?.runner_status === 'running',
         ruleCount: 0,
-        linkLabel: draftLinkLabel(node.id),
+        linkLabel: draftNodeLinkLabel(node.id),
       },
     }
   }),
@@ -456,7 +418,7 @@ const draftFilterNodes = computed<CanvasNodeInput<FilterNodeData>[]>(() =>
         name: firstFilter || (inlineConditions.length ? '内联过滤器' : '过滤器'),
         conditionCount: filterIds.length || inlineConditions.length,
         ruleCount: 0,
-        linkLabel: draftLinkLabel(node.id),
+        linkLabel: draftNodeLinkLabel(node.id),
       },
     }
   }),
@@ -488,31 +450,12 @@ const draftTargetNodes = computed<CanvasNodeInput<SinkNodeData>[]>(() =>
         enabled: sink?.enabled ?? false,
         deliveryLabel: tpl ? `模板：${tpl.name}` : sink ? '原文投递' : '未绑定目标渠道',
         ruleCount: 0,
-        linkLabel: draftLinkLabel(node.id),
+        linkLabel: draftNodeLinkLabel(node.id),
       },
     }
   }),
 )
 
-const draftEdges = computed<CanvasEdgeInput[]>(() => {
-  const draft = flowDraft.value
-  if (!draft) return []
-  const kindByNode = new Map(draft.nodes.map((node) => [node.id, canvasKindOf(node.type)]))
-  const out: CanvasEdgeInput[] = []
-  for (const edge of draft.edges) {
-    const fromKind = kindByNode.get(edge.from_node_id)
-    const toKind = kindByNode.get(edge.to_node_id)
-    if (!fromKind || !toKind) continue
-    out.push({
-      key: `e${edge.from_node_id}:${edge.to_node_id}`,
-      from: { kind: fromKind, id: edge.from_node_id },
-      to: { kind: toKind, id: edge.to_node_id },
-    })
-  }
-  return out
-})
-
-const draftHasNodes = computed(() => Boolean(flowDraft.value?.nodes.length))
 const canvasHasNodes = computed(
   () => canvasSources.value.length > 0 || canvasFilters.value.length > 0 || canvasRules.value.length > 0 || canvasSinks.value.length > 0,
 )
@@ -562,59 +505,15 @@ async function reloadFlowData() {
   ensureEditorSelections()
 }
 
-function draftNodes(type: FlowNodeType): FlowNode[] {
-  return flowDraft.value?.nodes.filter((node) => node.type === type) ?? []
-}
-
-function canvasKindOf(type: FlowNodeType) {
-  if (type === 'target') return 'target' as const
-  return type
-}
-
-function cloneFlow(flow: Flow): Flow {
-  const copy = JSON.parse(JSON.stringify(flow)) as Flow
-  for (const node of copy.nodes) {
-    if (node.config.conditions) node.config.conditions = cloneConditions(node.config.conditions)
-    for (const processor of node.config.processors ?? []) processor.config ??= {}
-  }
-  return copy
-}
-
-function flowBodyOf(draft: Flow | null) {
-  if (!draft) return null
-  return {
-    name: draft.name,
-    enabled: draft.enabled,
-    priority: draft.priority,
-    stop_on_match: draft.stop_on_match,
-    nodes: draft.nodes,
-    edges: draft.edges,
-  }
-}
-
-function draftSnapshot(): string {
-  return JSON.stringify(flowBodyOf(flowDraft.value))
-}
-
-function rememberFlowDraftBaseline() {
-  flowDraftBaseline.value = draftSnapshot()
-}
-
 function replaceFlowCache(saved: Flow) {
   const index = flows.value.findIndex((item) => item.id === saved.id)
   flows.value = index >= 0 ? flows.value.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...flows.value]
 }
 
 function resetDraftToSavedState() {
-  if (activeFlowId.value) {
-    const flow = flows.value.find((item) => item.id === activeFlowId.value)
-    flowDraft.value = flow ? cloneFlow(flow) : emptyFlowDraft()
-  } else {
-    flowDraft.value = emptyFlowDraft()
-  }
-  flowError.value = ''
+  const flow = activeFlowId.value ? flows.value.find((item) => item.id === activeFlowId.value) : undefined
+  loadDraft(flow ? cloneFlow(flow) : emptyFlowDraft())
   clearPaneSelection()
-  rememberFlowDraftBaseline()
 }
 
 function confirmDiscardDraft(): Promise<boolean> {
@@ -635,11 +534,9 @@ function confirmDiscardDraft(): Promise<boolean> {
 function resetEditorState() {
   editorActive.value = false
   activeFlowId.value = null
-  flowDraft.value = null
-  flowError.value = ''
+  loadDraft(null)
   flowSavedHint.value = ''
   clearPaneSelection()
-  rememberFlowDraftBaseline()
 }
 
 function emptyFlowDraft(): Flow {
@@ -654,26 +551,13 @@ function applyTemplate(id: FlowTemplateId) {
     editorActive.value = true
   }
   activeFlowId.value = null
-  flowDraft.value = buildFlowFromTemplate(id, {
+  loadDraft(buildFlowFromTemplate(id, {
     sourceId: selectedSourceToAdd.value,
     sinkId: selectedSinkToAdd.value,
-  })
-  flowError.value = ''
+  }))
   flowSavedHint.value = ''
   clearPaneSelection()
-  rememberFlowDraftBaseline()
   message.success('已应用模板，请绑定未选择的来源/渠道后保存')
-}
-
-function nextTempNodeId(): number {
-  const ids = flowDraft.value?.nodes.map((node) => node.id) ?? []
-  return Math.min(0, ...ids) - 1
-}
-
-function addNode(node: Omit<FlowNode, 'id'>) {
-  if (!flowDraft.value) flowDraft.value = emptyFlowDraft()
-  flowDraft.value.nodes = [...flowDraft.value.nodes, { ...node, id: nextTempNodeId() }]
-  flowError.value = ''
 }
 
 function addSourceNode() {
@@ -683,7 +567,7 @@ function addSourceNode() {
     ref_id: selectedSourceToAdd.value,
     config: {},
     pos_x: 0,
-    pos_y: flowDraft.value?.nodes.length ? flowDraft.value.nodes.length * 90 : 0,
+    pos_y: nextNodePosY(),
   })
 }
 
@@ -692,7 +576,7 @@ function addFilterNode() {
     type: 'filter',
     config: selectedFilterToAdd.value ? { filter_ids: [selectedFilterToAdd.value] } : { conditions: [] },
     pos_x: 280,
-    pos_y: flowDraft.value?.nodes.length ? flowDraft.value.nodes.length * 90 : 0,
+    pos_y: nextNodePosY(),
   })
 }
 
@@ -703,7 +587,7 @@ function addProcessorNode() {
     type: 'processor',
     config: { processors: [{ type: processorType, config: defaultsFor(processorDescriptor(processorType)) }] },
     pos_x: 560,
-    pos_y: flowDraft.value?.nodes.length ? flowDraft.value.nodes.length * 90 : 0,
+    pos_y: nextNodePosY(),
   })
 }
 
@@ -714,45 +598,14 @@ function addTargetNode() {
     ref_id: selectedSinkToAdd.value,
     config: {},
     pos_x: 840,
-    pos_y: flowDraft.value?.nodes.length ? flowDraft.value.nodes.length * 90 : 0,
+    pos_y: nextNodePosY(),
   })
-}
-
-function onDraftConnect({ from, to }: CanvasConnection) {
-  const draft = flowDraft.value
-  if (!draft) return
-  if (from.id === to.id) {
-    message.warning('不能连接节点自身')
-    return
-  }
-  if (draft.edges.some((edge) => edge.from_node_id === from.id && edge.to_node_id === to.id)) {
-    message.info('这条连线已经存在')
-    return
-  }
-  draft.edges = [...draft.edges, { id: 0, from_node_id: from.id, to_node_id: to.id }]
-  flowError.value = ''
-}
-
-function onDraftNodePosition(_kind: string, id: number, position: { x: number; y: number }) {
-  const node = flowDraft.value?.nodes.find((item) => item.id === id)
-  if (!node) return
-  node.pos_x = Math.round(position.x)
-  node.pos_y = Math.round(position.y)
-}
-
-function removeDraftEdge(key: string) {
-  const match = /^e(-?\d+):(-?\d+)$/.exec(key)
-  if (!match || !flowDraft.value) return
-  const from = Number(match[1])
-  const to = Number(match[2])
-  flowDraft.value.edges = flowDraft.value.edges.filter((edge) => edge.from_node_id !== from || edge.to_node_id !== to)
 }
 
 function removeSelectedDraftNode() {
   const node = selectedDraftNode.value
   if (!node || !flowDraft.value) return
-  flowDraft.value.nodes = flowDraft.value.nodes.filter((item) => item.id !== node.id)
-  flowDraft.value.edges = flowDraft.value.edges.filter((edge) => edge.from_node_id !== node.id && edge.to_node_id !== node.id)
+  removeDraftNode(node.id)
   clearPaneSelection()
 }
 
@@ -797,11 +650,9 @@ async function newFlow() {
   if (!(await confirmDiscardDraft())) return
   editorActive.value = true
   activeFlowId.value = null
-  flowDraft.value = emptyFlowDraft()
-  flowError.value = ''
+  loadDraft(emptyFlowDraft())
   flowSavedHint.value = ''
   clearPaneSelection()
-  rememberFlowDraftBaseline()
 }
 
 async function selectFlow(id: number) {
@@ -810,11 +661,9 @@ async function selectFlow(id: number) {
   editorActive.value = true
   activeFlowId.value = id
   const flow = flows.value.find((item) => item.id === id)
-  flowDraft.value = flow ? cloneFlow(flow) : emptyFlowDraft()
-  flowError.value = ''
+  loadDraft(flow ? cloneFlow(flow) : emptyFlowDraft())
   flowSavedHint.value = ''
   clearPaneSelection()
-  rememberFlowDraftBaseline()
 }
 
 async function onFlowSelect(value: number | null) {
@@ -861,15 +710,6 @@ async function saveFlow(): Promise<boolean> {
   } finally {
     flowSaving.value = false
   }
-}
-
-// 开关类改动只把开关字段本身落库：以「已保存」的 Flow 结构为底再打补丁，
-// 避免把草稿里未保存的节点/连线一起静默提交（结构改动仍需显式点保存）。
-function patchDraftBaseline(patch: Partial<Pick<Flow, 'enabled' | 'stop_on_match'>>) {
-  const base = JSON.parse(flowDraftBaseline.value) as ReturnType<typeof flowBodyOf>
-  if (!base) return
-  Object.assign(base, patch)
-  flowDraftBaseline.value = JSON.stringify(base)
 }
 
 async function persistFlowToggle(patch: Partial<Pick<Flow, 'enabled' | 'stop_on_match'>>): Promise<boolean> {
@@ -942,39 +782,7 @@ async function deleteFlow() {
   }
 }
 
-// 全局开关基于真实 Flow 图打增量补丁，不走线性投影往返——投影会把
-// 聚焦编辑画出的非线性 DAG 压扁成线性链，静默丢掉分支结构和节点坐标。
-async function saveRule(
-  rule: LinearFlow,
-  patch: Partial<{ enabled: boolean; filter_ids: number[]; source_ids: number[]; targets: RuleTarget[] }>,
-  okMessage: string,
-) {
-  const flow = flows.value.find((item) => item.id === rule.id)
-  if (!flow) {
-    message.error('Flow 数据未加载，请刷新后重试')
-    return
-  }
-  const result = applyPatchToFlowGraph(flow, patch)
-  if (!result.ok) {
-    message.warning(`${result.reason}，请编辑此 Flow 后调整`)
-    return
-  }
-  const body = flowBodyOf(result.flow)
-  if (!body) return
-  try {
-    await flowsApi.update(rule.id, body)
-    message.success(okMessage)
-    await refresh()
-  } catch (e) {
-    message.error('更新 Flow 失败：' + errText(e))
-  }
-}
-
-async function toggleRule(ruleId: number, value: boolean) {
-  const rule = rules.value.find((r) => r.id === ruleId)
-  if (!rule) return
-  await saveRule(rule, { enabled: value }, value ? '已启用 Flow' : '已停用 Flow')
-}
+const { toggleRule } = useFlowRuleToggle({ flows, rules, message, refresh })
 
 async function openCreateRule() {
   const sel = selection.value
@@ -1168,8 +976,8 @@ onBeforeUnmount(() => {
           @select-node="toggleSelect"
           @select-edge="removeDraftEdge"
           @clear-select="onPaneClick"
-          @connect="onDraftConnect"
-          @node-position="onDraftNodePosition"
+          @connect="connectDraftNodes"
+          @node-position="moveDraftNode"
         />
 
         <NEmpty v-else-if="editorActive" description="这个 Flow 还没有节点">
