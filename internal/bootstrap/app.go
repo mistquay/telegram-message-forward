@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -296,8 +297,10 @@ func Build(cfg *config.Config) (*App, error) {
 		workerCount = 1
 	}
 	workers := make([]*dispatch.Worker, 0, workerCount)
+	// worker id 带进程级随机后缀：任务租约按 locked_by 校验，重启后旧进程遗留的领取记录不会被误认。
+	runSuffix := strconv.FormatInt(time.Now().UnixNano()%1_000_000_000, 36)
 	for i := 0; i < workerCount; i++ {
-		id := fmt.Sprintf("worker-%d", i+1)
+		id := fmt.Sprintf("worker-%d-%s", i+1, runSuffix)
 		workers = append(workers, dispatch.NewWorker(
 			id, cfg.Dispatch, deliveries, sinks, templates, messages, renderer, clk, log, deliveryNotifier,
 		).UseMediaStore(mediaStore))
@@ -566,6 +569,13 @@ func (a *App) Run(ctx context.Context) error {
 	}()
 
 	a.announceSetupCode(ctx)
+
+	// 已持有单实例锁，所有 processing 任务都是上次运行遗留的：立即回收，无需等待可见性超时。
+	if n, err := a.deps.Deliveries.RecoverStale(ctx, time.Now().Add(time.Minute)); err != nil {
+		a.log.Error("回收上次运行遗留的投递任务失败", "err", err)
+	} else if n > 0 {
+		a.log.Warn("已回收上次运行中断的投递任务", "count", n)
+	}
 
 	var wg sync.WaitGroup
 	for _, w := range a.workers {

@@ -111,7 +111,8 @@ RETURNING *`
 	return out, nil
 }
 
-// UpdateStatus 更新任务状态与重试信息。
+// UpdateStatus 写回处理结果。以 status='processing' 且 locked_by 匹配作为租约校验，
+// 防止超时被回收后的迟到写入覆盖新的处理结果。
 func (r *DeliveryRepository) UpdateStatus(ctx context.Context, t *domaindelivery.Task) error {
 	updates := map[string]any{
 		"status":        string(t.Status),
@@ -127,23 +128,37 @@ func (r *DeliveryRepository) UpdateStatus(ctx context.Context, t *domaindelivery
 		updates["locked_at"] = nil
 		updates["locked_by"] = ""
 	}
-	return r.db.WithContext(ctx).
-		Model(&model.DeliveryTask{}).
-		Where("id = ?", t.ID).
-		Updates(updates).Error
-}
-
-// RecoverStale 将超过可见性超时仍处于 processing 的任务回退到 retrying。
-func (r *DeliveryRepository) RecoverStale(ctx context.Context, olderThan time.Time) (int64, error) {
 	res := r.db.WithContext(ctx).
 		Model(&model.DeliveryTask{}).
-		Where("status = ? AND locked_at IS NOT NULL AND locked_at < ?", string(domaindelivery.StatusProcessing), olderThan).
-		Updates(map[string]any{
-			"status":     string(domaindelivery.StatusRetrying),
-			"locked_at":  nil,
-			"locked_by":  "",
-			"updated_at": time.Now(),
-		})
+		Where("id = ? AND status = ? AND locked_by = ?", t.ID, string(domaindelivery.StatusProcessing), t.LockedBy).
+		Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domaindelivery.ErrLeaseLost
+	}
+	return nil
+}
+
+// RecoverStale 回收超过可见性超时仍处于 processing 的任务。
+//
+// 回收计一次尝试：执行超时或进程中断时外部调用可能已发生，不计数会让反复崩溃的任务无限循环。
+// 未达上限回到 retrying 并立即可领取，达到上限置为 dead。
+func (r *DeliveryRepository) RecoverStale(ctx context.Context, olderThan time.Time) (int64, error) {
+	const q = `
+UPDATE delivery_tasks
+SET attempt_count = attempt_count + 1,
+    status = CASE WHEN attempt_count + 1 >= GREATEST(max_attempts, 1) THEN 'dead' ELSE 'retrying' END,
+    next_retry_at = CASE WHEN attempt_count + 1 >= GREATEST(max_attempts, 1) THEN NULL ELSE now() END,
+    last_error = CASE WHEN attempt_count + 1 >= GREATEST(max_attempts, 1)
+        THEN '投递执行超时或服务中断，已达到最大尝试次数'
+        ELSE '投递执行超时或服务中断，已回收重试' END,
+    locked_at = NULL,
+    locked_by = '',
+    updated_at = now()
+WHERE status = 'processing' AND locked_at IS NOT NULL AND locked_at < ?`
+	res := r.db.WithContext(ctx).Exec(q, olderThan)
 	return res.RowsAffected, res.Error
 }
 
@@ -159,6 +174,7 @@ func (r *DeliveryRepository) Requeue(ctx context.Context, id int64) error {
 		Updates(map[string]any{
 			"status":        string(domaindelivery.StatusPending),
 			"attempt_count": 0,
+			"max_attempts":  gorm.Expr("GREATEST(max_attempts, ?)", domaindelivery.MinRequeueAttempts),
 			"next_retry_at": nil,
 			"locked_at":     nil,
 			"locked_by":     "",
@@ -179,6 +195,7 @@ func (r *DeliveryRepository) RequeueByStatus(ctx context.Context, status domaind
 		Updates(map[string]any{
 			"status":        string(domaindelivery.StatusPending),
 			"attempt_count": 0,
+			"max_attempts":  gorm.Expr("GREATEST(max_attempts, ?)", domaindelivery.MinRequeueAttempts),
 			"next_retry_at": nil,
 			"locked_at":     nil,
 			"locked_by":     "",
@@ -190,11 +207,21 @@ func (r *DeliveryRepository) RequeueByStatus(ctx context.Context, status domaind
 }
 
 // UpdateProgress 持久化任务内已完成的投递步骤，供失败重试跳过已成功的外部调用。
-func (r *DeliveryRepository) UpdateProgress(ctx context.Context, id int64, progress map[string]bool) error {
-	return r.db.WithContext(ctx).Model(&model.DeliveryTask{}).Where("id = ?", id).Updates(map[string]any{
-		"progress":   marshalProgress(progress),
-		"updated_at": time.Now(),
-	}).Error
+// 与 UpdateStatus 相同，只有仍持有租约的 worker 才能写入。
+func (r *DeliveryRepository) UpdateProgress(ctx context.Context, id int64, lockedBy string, progress map[string]bool) error {
+	res := r.db.WithContext(ctx).Model(&model.DeliveryTask{}).
+		Where("id = ? AND status = ? AND locked_by = ?", id, string(domaindelivery.StatusProcessing), lockedBy).
+		Updates(map[string]any{
+			"progress":   marshalProgress(progress),
+			"updated_at": time.Now(),
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domaindelivery.ErrLeaseLost
+	}
+	return nil
 }
 
 // AddAttempt 追加一次投递尝试记录。

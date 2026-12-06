@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -25,8 +26,18 @@ import (
 
 var errSinkDisabled = errors.New("目标渠道已禁用，已取消投递")
 
+const (
+	// shutdownDrain 是收到关闭信号后，正在执行的任务继续完成的最长时间。
+	// 需小于容器默认的 10 秒强制终止期限。
+	shutdownDrain = 8 * time.Second
+	// stateWriteTimeout 是写回任务状态的超时；写回不随 worker ctx 取消而中断。
+	stateWriteTimeout = 10 * time.Second
+	// leaseMargin 是单个任务执行期限相对可见性超时预留的余量，保证执行结束前不会被回收。
+	leaseMargin = 30 * time.Second
+)
+
 type progressRepository interface {
-	UpdateProgress(context.Context, int64, map[string]bool) error
+	UpdateProgress(ctx context.Context, id int64, lockedBy string, progress map[string]bool) error
 }
 
 // Worker 从数据库领取投递任务并执行。
@@ -74,21 +85,29 @@ func (w *Worker) UseMediaStore(store mediastore.Store) *Worker {
 }
 
 // Run 在收到新任务唤醒信号时立即领取任务，并保留 poll interval 作为兜底扫描。
+//
+// ctx 取消后不再领取新任务；正在执行的任务最多再运行 shutdownDrain，
+// 仍未完成则中断并放回队列（不计尝试次数）。
 func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(w.cfg.PollInterval)
 	defer ticker.Stop()
 	wake := w.notifier.C()
+
+	procCtx, cancelProc := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelProc()
+	stopDrain := context.AfterFunc(ctx, func() { time.AfterFunc(shutdownDrain, cancelProc) })
+	defer stopDrain()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-wake:
-			if err := w.tick(ctx); err != nil {
+			if err := w.tick(ctx, procCtx); err != nil {
 				w.log.Error("worker tick 失败", "worker", w.id, "trigger", "notify", "err", err)
 			}
 		case <-ticker.C:
-			if err := w.tick(ctx); err != nil {
+			if err := w.tick(ctx, procCtx); err != nil {
 				w.log.Error("worker tick 失败", "worker", w.id, "trigger", "poll", "err", err)
 			}
 		}
@@ -97,27 +116,71 @@ func (w *Worker) Run(ctx context.Context) {
 
 // Tick 执行一次僵尸回收、领取与处理，供测试或外部一次性调度触发。
 func (w *Worker) Tick(ctx context.Context) error {
-	return w.tick(ctx)
+	return w.tick(ctx, ctx)
 }
 
-func (w *Worker) tick(ctx context.Context) error {
+// tick 逐条领取并处理任务，直到队列为空或 ctx 取消。
+// 每次只领取一条，避免批次中排在后面的任务在等待期间超过可见性超时而被重复投递。
+func (w *Worker) tick(ctx, procCtx context.Context) error {
 	if _, err := w.tasks.RecoverStale(ctx, w.clock.Now().Add(-w.cfg.VisibilityTimeout)); err != nil {
 		w.log.Warn("回收僵尸任务失败", "worker", w.id, "err", err)
 	}
-
-	tasks, err := w.tasks.Claim(ctx, w.id, 10)
-	if err != nil {
-		return err
-	}
-	for _, t := range tasks {
-		w.process(ctx, t)
+	for ctx.Err() == nil {
+		tasks, err := w.tasks.Claim(ctx, w.id, 1)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		if len(tasks) == 0 {
+			return nil
+		}
+		for _, t := range tasks {
+			w.process(procCtx, t)
+		}
 	}
 	return nil
 }
 
+// taskTimeout 返回单个任务的执行期限：小于可见性超时，保证执行结束前不会被其他 worker 回收。
+func (w *Worker) taskTimeout() time.Duration {
+	if w.cfg.VisibilityTimeout <= 0 {
+		return 0
+	}
+	return max(w.cfg.VisibilityTimeout-leaseMargin, w.cfg.VisibilityTimeout/2)
+}
+
+// stateCtx 返回写回任务状态用的 ctx：不随 worker 关闭取消，但有独立超时。
+func stateCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), stateWriteTimeout)
+}
+
+// safeDeliver 在 deliver 发生 panic 时转换为普通失败，避免单个任务拖垮整个进程。
+func (w *Worker) safeDeliver(ctx context.Context, task *domaindelivery.Task) (result *pluginsink.Result, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.log.Error("投递处理发生 panic", "worker", w.id, "task", task.ID, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			result, err = nil, fmt.Errorf("投递处理异常: %v", r)
+		}
+	}()
+	return w.deliver(ctx, task)
+}
+
 func (w *Worker) process(ctx context.Context, task *domaindelivery.Task) {
 	startedAt := w.clock.Now()
-	result, err := w.deliver(ctx, task)
+	deliverCtx, cancel := ctx, context.CancelFunc(func() {})
+	if timeout := w.taskTimeout(); timeout > 0 {
+		deliverCtx, cancel = context.WithTimeout(ctx, timeout)
+	}
+	result, err := w.safeDeliver(deliverCtx, task)
+	cancel()
+
+	if ctx.Err() != nil && !(err == nil && result != nil && result.Success) {
+		// 服务关闭中断了执行：放回队列，不计尝试次数，已完成的分段进度保留。
+		w.release(ctx, task)
+		return
+	}
 	result = pluginsink.ApplyErrorClassification(result, err)
 
 	finishedAt := w.clock.Now()
@@ -156,11 +219,33 @@ func (w *Worker) process(ctx context.Context, task *domaindelivery.Task) {
 		w.applyRetry(task, result)
 	}
 
-	if aerr := w.tasks.AddAttempt(ctx, attempt); aerr != nil {
+	writeCtx, cancelWrite := stateCtx(ctx)
+	defer cancelWrite()
+	if aerr := w.tasks.AddAttempt(writeCtx, attempt); aerr != nil {
 		w.log.Error("记录投递尝试失败", "task", task.ID, "err", aerr)
 	}
-	if uerr := w.tasks.UpdateStatus(ctx, task); uerr != nil {
-		w.log.Error("更新任务状态失败", "task", task.ID, "err", uerr)
+	w.writeStatus(writeCtx, task)
+}
+
+// release 把因服务关闭而中断的任务放回队列，立即可被重新领取。
+func (w *Worker) release(ctx context.Context, task *domaindelivery.Task) {
+	writeCtx, cancel := stateCtx(ctx)
+	defer cancel()
+	now := w.clock.Now()
+	task.Status = domaindelivery.StatusRetrying
+	task.NextRetryAt = &now
+	task.LastError = "服务关闭时投递被中断，已放回队列"
+	w.writeStatus(writeCtx, task)
+}
+
+func (w *Worker) writeStatus(ctx context.Context, task *domaindelivery.Task) {
+	err := w.tasks.UpdateStatus(ctx, task)
+	switch {
+	case err == nil:
+	case errors.Is(err, domaindelivery.ErrLeaseLost):
+		w.log.Warn("任务租约已失效，放弃写回处理结果", "worker", w.id, "task", task.ID, "status", task.Status)
+	default:
+		w.log.Error("更新任务状态失败", "task", task.ID, "err", err)
 	}
 }
 
@@ -252,7 +337,7 @@ func (w *Worker) deliver(ctx context.Context, task *domaindelivery.Task) (*plugi
 					task.Progress = map[string]bool{}
 				}
 				task.Progress[key] = true
-				return w.updateProgress(checkpointCtx, task)
+				return w.updateProgress(context.WithoutCancel(checkpointCtx), task)
 			},
 		}
 		result, sendErr := plugin.Send(ctx, s, part, opts)
@@ -267,7 +352,7 @@ func (w *Worker) deliver(ctx context.Context, task *domaindelivery.Task) (*plugi
 			return result, nil
 		}
 		task.Progress[stepPrefix] = true
-		if err := w.updateProgress(ctx, task); err != nil {
+		if err := w.updateProgress(context.WithoutCancel(ctx), task); err != nil {
 			return nil, fmt.Errorf("记录第 %d/%d 段投递进度: %w", i+1, len(parts), err)
 		}
 		last = result
@@ -285,12 +370,15 @@ func (w *Worker) deliver(ctx context.Context, task *domaindelivery.Task) (*plugi
 	return attachDegradeNote(out, degradeReasons), nil
 }
 
+// updateProgress 持久化分段进度；外部调用已经发生，写入不随投递 ctx 取消而放弃。
 func (w *Worker) updateProgress(ctx context.Context, task *domaindelivery.Task) error {
 	repo, ok := w.tasks.(progressRepository)
 	if !ok {
 		return nil
 	}
-	return repo.UpdateProgress(ctx, task.ID, task.Progress)
+	writeCtx, cancel := stateCtx(ctx)
+	defer cancel()
+	return repo.UpdateProgress(writeCtx, task.ID, task.LockedBy, task.Progress)
 }
 
 // mediaDegradeReasons 解释为何媒体会（或已经）降级为文本，供 attempt/详情展示。

@@ -949,7 +949,6 @@ func (s *Service) createDeliveryTasks(ctx context.Context, p *domainaidigest.Pro
 		if !sk.Enabled {
 			task.Status = domaindelivery.StatusCancelled
 			task.LastError = "目标渠道已禁用，任务已取消"
-			task.MaxAttempts = 0
 		}
 		if err := s.tasks.Create(ctx, task); err != nil {
 			return nil, err

@@ -100,7 +100,7 @@ type recordingTaskRepo struct {
 	task    *domaindelivery.Task
 }
 
-func (r *recordingTaskRepo) UpdateProgress(_ context.Context, _ int64, progress map[string]bool) error {
+func (r *recordingTaskRepo) UpdateProgress(_ context.Context, _ int64, _ string, progress map[string]bool) error {
 	if r.task == nil {
 		r.task = &domaindelivery.Task{}
 	}

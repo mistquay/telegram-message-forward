@@ -3,10 +3,17 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	domainmessage "telegram-message-forward/internal/domain/message"
 )
+
+// ErrLeaseLost 表示任务已不再由当前 worker 持有（例如超时后被回收），写回被拒绝。
+var ErrLeaseLost = errors.New("投递任务已被回收或改由其他 worker 处理")
+
+// MinRequeueAttempts 是手动重试时至少给予的尝试次数。
+const MinRequeueAttempts = 3
 
 // Status 是投递任务状态。
 type Status string
@@ -95,9 +102,11 @@ type Repository interface {
 	Create(ctx context.Context, t *Task) error
 	// Claim 使用 FOR UPDATE SKIP LOCKED 领取一批可执行任务，置为 processing。
 	Claim(ctx context.Context, workerID string, limit int) ([]*Task, error)
-	// UpdateStatus 更新任务状态与重试信息。
+	// UpdateStatus 写回 worker 的处理结果；仅当任务仍为 processing 且由 t.LockedBy 持有时生效，
+	// 否则返回 ErrLeaseLost。
 	UpdateStatus(ctx context.Context, t *Task) error
-	// RecoverStale 将超过可见性超时仍处于 processing 的任务回退到 retrying。
+	// RecoverStale 回收超过可见性超时仍处于 processing 的任务：计一次尝试，
+	// 未达上限回到 retrying，达到上限置为 dead。
 	RecoverStale(ctx context.Context, olderThan time.Time) (int64, error)
 	// Requeue 将一个终态（dead/failed/cancelled）任务重置为 pending 以手动重试。
 	Requeue(ctx context.Context, id int64) error
