@@ -49,6 +49,8 @@ type Plugin struct {
 	deps         Deps
 	mu           sync.Mutex
 	runners      map[int64]*accountRunner // account_id -> runner
+	// exited 保存异常退出的账号 runner 状态，供界面展示原因，直到该账号重新启动或被停止。
+	exited       map[int64]pluginsource.RunnerStatus
 	editDebounce time.Duration
 }
 
@@ -57,7 +59,7 @@ func NewPlugin(deps Deps) *Plugin {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Plugin{deps: deps, runners: map[int64]*accountRunner{}, editDebounce: defaultEditDebounce}
+	return &Plugin{deps: deps, runners: map[int64]*accountRunner{}, exited: map[int64]pluginsource.RunnerStatus{}, editDebounce: defaultEditDebounce}
 }
 
 var _ pluginsource.Plugin = (*Plugin)(nil)
@@ -688,6 +690,11 @@ func (p *Plugin) RunnerStatuses() []pluginsource.RunnerStatus {
 			LastError:         runner.lastError,
 		})
 	}
+	for accountID, status := range p.exited {
+		if _, running := p.runners[accountID]; !running {
+			out = append(out, status)
+		}
+	}
 	return out
 }
 
@@ -699,6 +706,7 @@ func (p *Plugin) StopAccount(ctx context.Context, accountID int64) error {
 		runner.cancelAllPendingEdits()
 		delete(p.runners, accountID)
 	}
+	delete(p.exited, accountID)
 	p.mu.Unlock()
 	if runner == nil {
 		return nil
@@ -798,6 +806,7 @@ func (p *Plugin) Start(_ context.Context, acc *domainaccount.Account, src *domai
 		return nil
 	}
 	p.runners[acc.ID] = runner
+	delete(p.exited, acc.ID)
 	p.mu.Unlock()
 
 	go func() {
@@ -816,16 +825,28 @@ func (p *Plugin) Start(_ context.Context, acc *domainaccount.Account, src *domai
 				},
 			})
 		})
-		if err != nil && !errors.Is(err, context.Canceled) {
+		failed := err != nil && !errors.Is(err, context.Canceled) && runCtx.Err() == nil
+		if failed {
 			p.deps.Log.Error("Telegram account runner 运行退出", "account", acc.ID, "err", err)
-			p.mu.Lock()
-			runner.lastError = err.Error()
-			p.mu.Unlock()
 		}
 		p.mu.Lock()
 		if p.runners[acc.ID] == runner {
 			runner.cancelAllPendingEdits()
 			delete(p.runners, acc.ID)
+			if failed {
+				sourceIDs := make([]int64, 0, len(runner.sources))
+				for sourceID := range runner.sources {
+					sourceIDs = append(sourceIDs, sourceID)
+				}
+				p.exited[acc.ID] = pluginsource.RunnerStatus{
+					AccountID:         acc.ID,
+					SourceIDs:         sourceIDs,
+					Status:            "error",
+					SubscriptionCount: len(sourceIDs),
+					RecentMessageAt:   runner.recentMessageAt,
+					LastError:         "监听已异常停止，请检查账号状态后重新启用：" + err.Error(),
+				}
+			}
 		}
 		p.mu.Unlock()
 	}()
@@ -838,18 +859,41 @@ func (p *Plugin) Stop(_ context.Context, src *domainsource.Source) error {
 	p.mu.Lock()
 	runner, ok := p.runners[src.AccountID]
 	if !ok {
+		p.forgetExitedSource(src.AccountID, src.ID)
 		p.mu.Unlock()
 		return nil
 	}
 	empty := runner.removeSource(src.ID)
 	if empty {
 		delete(p.runners, src.AccountID)
+		delete(p.exited, src.AccountID)
 	}
 	p.mu.Unlock()
 	if empty {
 		runner.cancel()
 	}
 	return nil
+}
+
+// forgetExitedSource 从异常退出记录中移除已停止的 source；调用方需持有 p.mu。
+func (p *Plugin) forgetExitedSource(accountID, sourceID int64) {
+	status, ok := p.exited[accountID]
+	if !ok {
+		return
+	}
+	kept := status.SourceIDs[:0]
+	for _, id := range status.SourceIDs {
+		if id != sourceID {
+			kept = append(kept, id)
+		}
+	}
+	if len(kept) == 0 {
+		delete(p.exited, accountID)
+		return
+	}
+	status.SourceIDs = kept
+	status.SubscriptionCount = len(kept)
+	p.exited[accountID] = status
 }
 
 func (p *Plugin) scheduleEdit(runCtx context.Context, accountID int64, client *telegram.Client, e tg.Entities, m tg.MessageClass) {
