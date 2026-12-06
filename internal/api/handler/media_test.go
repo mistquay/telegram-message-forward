@@ -61,3 +61,12 @@ func TestMediaServeRejectsBadSignature(t *testing.T) {
 		t.Fatalf("签名错误应 403，实际 %d", w.Code)
 	}
 }
+
+func TestMediaContentTypeIsPlatformIndependent(t *testing.T) {
+	cases := map[string]string{"a.mp4": "video/mp4", "a.MP3": "audio/mpeg", "a.webm": "video/webm", "a.ogg": "audio/ogg", "a.wav": "audio/wav", "a.bmp": "image/bmp", "a.png": "image/png"}
+	for key, want := range cases {
+		if got, inline := mediaContentType(key); got != want || !inline {
+			t.Fatalf("%s: got %q inline=%v, want %q", key, got, inline, want)
+		}
+	}
+}
