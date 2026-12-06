@@ -5,6 +5,7 @@ import { isAxiosError } from 'axios'
 import { useMessage, type FormInst, type FormRules } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
 import { errText } from '@/utils/error'
+import { randomUsername } from '@/utils/randomUsername'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -127,11 +128,14 @@ async function showCredentialError(error: unknown): Promise<void> {
         >
           <h3 class="credential-heading">修改用户名</h3>
           <n-form-item label="新用户名" path="newUsername" :label-props="{ for: 'account-new-username' }">
-            <n-input
-              v-model:value="usernameForm.newUsername"
-              :input-props="{ id: 'account-new-username', autocomplete: 'username' }"
-              placeholder="3～64 个字符，不能包含空白"
-            />
+            <n-input-group>
+              <n-input
+                v-model:value="usernameForm.newUsername"
+                :input-props="{ id: 'account-new-username', autocomplete: 'username' }"
+                placeholder="3～64 个字符，不能包含空白"
+              />
+              <n-button :disabled="busy" @click="usernameForm.newUsername = randomUsername()">随机生成</n-button>
+            </n-input-group>
           </n-form-item>
           <n-form-item label="当前密码（验证身份）" path="currentPassword" :label-props="{ for: 'account-username-password' }">
             <n-input

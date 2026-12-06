@@ -113,7 +113,7 @@ func (s *Service) EnsureSetupCode(ctx context.Context) (code string, needed, gen
 	if s.setupCode != "" {
 		return s.setupCode, true, false, nil
 	}
-	code, err = newSetupCode()
+	code, err = NewSetupCode()
 	if err != nil {
 		return "", true, false, err
 	}
@@ -125,15 +125,21 @@ func (s *Service) checkSetupCode(code string) bool {
 	s.setupMu.Lock()
 	expected := s.setupCode
 	s.setupMu.Unlock()
-	code = strings.ToUpper(strings.TrimSpace(code))
-	return expected != "" && subtle.ConstantTimeCompare([]byte(code), []byte(strings.ToUpper(expected))) == 1
+	return SetupCodeMatches(expected, code)
+}
+
+// SetupCodeMatches 以常量时间比较初始化码（忽略大小写与首尾空白）；expected 为空时总是不匹配。
+func SetupCodeMatches(expected, given string) bool {
+	given = strings.ToUpper(strings.TrimSpace(given))
+	return expected != "" && subtle.ConstantTimeCompare([]byte(given), []byte(strings.ToUpper(expected))) == 1
 }
 
 // setupCodeAlphabet 去掉了易混淆的 0/O、1/I/L。
 const setupCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-// newSetupCode 生成形如 XXXX-XXXX-XXXX 的随机初始化码（约 59 bit 熵）。
-func newSetupCode() (string, error) {
+// NewSetupCode 生成形如 XXXX-XXXX-XXXX 的随机初始化码（约 59 bit 熵）。
+// 安装向导在连接数据库之前就需要它，因此由进程级生成后再交给本服务。
+func NewSetupCode() (string, error) {
 	buf := make([]byte, 12)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -178,10 +184,8 @@ func (s *Service) Bootstrap(ctx context.Context, username, password, setupCode s
 	if !s.checkSetupCode(setupCode) {
 		return nil, ErrSetupCode
 	}
+	// 用户名必填，不再回落到固定的 "admin"，避免可预测的管理员账号名。
 	username = strings.TrimSpace(username)
-	if username == "" {
-		username = "admin"
-	}
 	if !validUsername(username) {
 		return nil, ErrNewUsername
 	}

@@ -840,3 +840,23 @@ type MeDTO struct {
 	Username       string `json:"username,omitempty"`
 	CredentialType string `json:"credential_type,omitempty"`
 }
+
+// SetupStatusDTO 描述安装向导状态，不包含任何连接串或密钥。
+type SetupStatusDTO struct {
+	// NeedsSetup 为 true 表示尚未配置数据库，需要在向导中填写。
+	NeedsSetup bool `json:"needs_setup"`
+	// Phase: setup（等待配置）/ starting（启动中）/ start_failed（启动失败，自动重试）/ ready（正常运行）。
+	Phase string `json:"phase"`
+	// DatabaseSource / KeySource: env（环境变量）/ file（配置文件）/ none（未提供）。
+	DatabaseSource string `json:"database_source"`
+	KeySource      string `json:"key_source"`
+}
+
+// SetupDatabaseRequest 是安装向导提交的数据库配置。
+type SetupDatabaseRequest struct {
+	SetupCode string `json:"setup_code" binding:"required"`
+	// DSN 在数据库连接由环境变量指定时忽略。
+	DSN string `json:"dsn"`
+	// EncryptionKey 仅在迁移已有数据库时填写原密钥；留空则为新库自动生成。
+	EncryptionKey string `json:"encryption_key"`
+}

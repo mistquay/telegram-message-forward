@@ -9,7 +9,7 @@
     "build:embed": "vue-tsc -b && vite build --outDir ../internal/webui/dist --emptyOutDir",
     "preview": "vite preview",
     "type-check": "vue-tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/utils/filterConditions.test.ts src/utils/flowTemplates.test.ts src/utils/flowLabels.test.ts",
+    "test": "node --experimental-strip-types --test src/utils/filterConditions.test.ts src/utils/flowTemplates.test.ts src/utils/flowLabels.test.ts src/utils/randomUsername.test.ts",
     "test:filters": "node --experimental-strip-types --test src/utils/filterConditions.test.ts"
   },
   "dependencies": {

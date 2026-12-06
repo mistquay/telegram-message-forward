@@ -462,6 +462,16 @@ export interface BootstrapStatus {
   can_bootstrap: boolean
 }
 
+// SetupStatus 是零配置启动的安装向导状态。
+export interface SetupStatus {
+  needs_setup: boolean
+  // setup：等待填写数据库；starting：启动中；start_failed：启动失败自动重试；ready：正常运行。
+  phase: 'setup' | 'starting' | 'start_failed' | 'ready'
+  // env：环境变量指定；file：配置文件；none：未提供。
+  database_source: 'env' | 'file' | 'none' | ''
+  key_source: 'env' | 'file' | 'none' | ''
+}
+
 export interface Me {
   auth_enabled: boolean
   authenticated: boolean

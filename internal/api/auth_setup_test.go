@@ -27,6 +27,7 @@ func TestBootstrapRequiresSetupCodeAndStrongPassword(t *testing.T) {
 		{"初始化码错误", map[string]any{"username": "admin", "password": "secret-password-123", "setup_code": "WRONG"}, http.StatusForbidden},
 		{"密码过短", map[string]any{"username": "admin", "password": "short", "setup_code": testSetupCode}, http.StatusBadRequest},
 		{"用户名含空白", map[string]any{"username": "ad min", "password": "secret-password-123", "setup_code": testSetupCode}, http.StatusBadRequest},
+		{"用户名为空", map[string]any{"username": "  ", "password": "secret-password-123", "setup_code": testSetupCode}, http.StatusBadRequest},
 	}
 	for _, c := range cases {
 		if code, _ := do(t, r, http.MethodPost, path, "", c.body); code != c.want {

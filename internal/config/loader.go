@@ -12,6 +12,15 @@ import (
 // 环境变量前缀为 TMF，例如 TMF_DATABASE_DSN、TMF_SECURITY_ENCRYPTION_KEY，
 // 嵌套字段用下划线分隔，环境变量优先级高于配置文件。
 func Load(path string) (*Config, error) {
+	return load(path, true)
+}
+
+// LoadEnvOnly 只使用默认值与环境变量加载配置，不读取任何配置文件。
+func LoadEnvOnly() (*Config, error) {
+	return load("", false)
+}
+
+func load(path string, readFile bool) (*Config, error) {
 	v := viper.New()
 
 	if path != "" {
@@ -29,9 +38,11 @@ func Load(path string) (*Config, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
 
-	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, fmt.Errorf("读取配置文件失败: %w", err)
+	if readFile {
+		if err := v.ReadInConfig(); err != nil {
+			if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+				return nil, fmt.Errorf("读取配置文件失败: %w", err)
+			}
 		}
 	}
 
@@ -47,9 +58,22 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.web_dir", "web/dist")
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.format", "text")
+	// 没有默认值的键 viper 不会从环境变量反序列化，必填项与可选字符串项需显式登记，
+	// 这样仅用 TMF_* 环境变量（无配置文件）也能完整启动。
+	v.SetDefault("database.dsn", "")
+	v.SetDefault("security.encryption_key", "")
+	v.SetDefault("media.public_base_url", "")
+	v.SetDefault("media.s3.endpoint", "")
+	v.SetDefault("media.s3.region", "")
+	v.SetDefault("media.s3.bucket", "")
+	v.SetDefault("media.s3.access_key", "")
+	v.SetDefault("media.s3.secret_key", "")
+	v.SetDefault("media.s3.key_prefix", "")
+	v.SetDefault("media.s3.public_base_url", "")
 	v.SetDefault("database.max_open_conns", 20)
 	v.SetDefault("database.max_idle_conns", 5)
-	v.SetDefault("database.auto_migrate", false)
+	// 零配置部署依赖启动时自动建表；需要手动控制迁移时显式设为 false 并使用 cmd/migrate。
+	v.SetDefault("database.auto_migrate", true)
 	// 鉴权默认开启；仅开发/本地可通过 TMF_SECURITY_AUTH_ENABLED=false 关闭。
 	v.SetDefault("security.auth_enabled", true)
 	v.SetDefault("security.setup_code", "")

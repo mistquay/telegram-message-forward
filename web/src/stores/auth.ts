@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { authApi, clearLegacyToken } from '@/api/client'
+import { authApi, clearLegacyToken, setupApi } from '@/api/client'
+import type { SetupStatus } from '@/types'
 
 // AuthMode 表示当前后端鉴权模式。
 type AuthMode = 'unknown' | 'enabled' | 'disabled'
@@ -12,8 +13,14 @@ export const useAuthStore = defineStore('auth', {
     credentialType: '',
     canBootstrap: false,
     initialized: false,
+    // 安装向导状态；phase 不是 ready 时服务尚未正式运行，只能停留在引导页。
+    setup: null as SetupStatus | null,
+    // 安装向导里输入过的初始化码，用于预填创建管理员表单（只保存在内存）。
+    setupCode: '',
   }),
   getters: {
+    // 服务处于安装向导或启动中，管理 API 尚不可用。
+    inSetup: (state) => !!state.setup && state.setup.phase !== 'ready',
     // 开发免鉴权模式。
     devNoAuth: (state) => state.mode === 'disabled',
     // 是否已具备进入后台的条件。
@@ -38,11 +45,25 @@ export const useAuthStore = defineStore('auth', {
       this.initialized = true
       return me
     },
-    // 首次访问时确保已识别鉴权模式。
-    async ensureInitialized() {
-      if (!this.initialized) {
-        await this.fetchMe()
+    // 刷新安装向导状态；返回 true 表示服务已正式运行。
+    async fetchSetup() {
+      try {
+        this.setup = await setupApi.status()
+      } catch {
+        // 后端不支持安装向导接口（旧版本）时按已就绪处理，交给 /auth/me 判断。
+        this.setup = null
+        return true
       }
+      return this.setup.phase === 'ready'
+    },
+    // 首次访问时确保已识别鉴权模式；安装模式下不请求 /auth/me。
+    async ensureInitialized() {
+      if (this.initialized) return
+      if (!(await this.fetchSetup())) {
+        this.initialized = true
+        return
+      }
+      await this.fetchMe()
     },
     // 校验并登录：会话由后端写入 HttpOnly Cookie，随后刷新身份。
     async login(username: string, password: string) {

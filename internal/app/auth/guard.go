@@ -133,3 +133,23 @@ func (g *attemptGuard) withHashSlot(ctx context.Context, fn func()) error {
 	fn()
 	return nil
 }
+
+// SourceLimiter 是按来源 IP 的失败锁定器，供登录之外需要防爆破的入口（如安装向导）复用。
+type SourceLimiter struct {
+	g     *attemptGuard
+	scope string
+}
+
+// NewSourceLimiter 创建指定作用域的来源失败锁定器，策略与登录防护一致。
+func NewSourceLimiter(scope string) *SourceLimiter {
+	return &SourceLimiter{g: newAttemptGuard(), scope: scope}
+}
+
+// Allow 检查来源是否处于锁定期，锁定时返回 ErrTooManyAttempts。
+func (l *SourceLimiter) Allow(ip string) error { return l.g.allow(ipKey(l.scope, ip)) }
+
+// Fail 记录一次失败。
+func (l *SourceLimiter) Fail(ip string) { l.g.fail(ipKey(l.scope, ip)) }
+
+// Succeed 清除该来源的失败记录。
+func (l *SourceLimiter) Succeed(ip string) { l.g.succeed(ipKey(l.scope, ip)) }

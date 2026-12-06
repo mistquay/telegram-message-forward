@@ -6,6 +6,7 @@ import type {
   ApiPage,
   ApiToken,
   BootstrapStatus,
+  SetupStatus,
   Delivery,
   Filter,
   FilterRequest,
@@ -136,6 +137,13 @@ export async function authFetch(url: string, init: RequestInit = {}): Promise<Re
     throw new Error(message || `请求失败（HTTP ${resp.status}）`)
   }
   return resp
+}
+
+// --- Setup（零配置安装向导）---
+export const setupApi = {
+  status: () => http.get<ApiItem<SetupStatus>>('/setup/status').then((r) => r.data.data),
+  saveDatabase: (setupCode: string, dsn: string, encryptionKey: string) =>
+    http.post<void>('/setup/database', { setup_code: setupCode, dsn, encryption_key: encryptionKey }, { timeout: 60_000 }),
 }
 
 // --- Auth ---

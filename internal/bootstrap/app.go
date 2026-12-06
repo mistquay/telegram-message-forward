@@ -126,6 +126,13 @@ func Build(cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("获取底层数据库连接失败: %w", err)
 	}
+	// 装配失败时释放连接池：启动失败后会定时重试，不能每次泄漏一组连接。
+	built := false
+	defer func() {
+		if !built {
+			_ = sqlDB.Close()
+		}
+	}()
 
 	// 先取得单实例锁再迁移：避免两个实例同时执行迁移，也避免新版本在旧实例运行时改动 schema。
 	runtimeLock, acquired, err := storage.TryAcquireRuntimeLock(context.Background(), sqlDB)
@@ -135,7 +142,6 @@ func Build(cfg *config.Config) (*App, error) {
 	if !acquired {
 		return nil, errors.New("已有另一个服务实例连接当前数据库，拒绝启动以保护 Telegram session")
 	}
-	built := false
 	defer func() {
 		if !built {
 			_ = runtimeLock.Release()
@@ -481,7 +487,7 @@ func (a *App) announceSetupCode(ctx context.Context) {
 	case generated:
 		a.log.Warn("尚未创建管理员：请在管理后台输入首次初始化码完成初始化（仅本次进程有效，初始化后失效）", "setup_code", code)
 	default:
-		a.log.Warn("尚未创建管理员：请使用部署配置中的 security.setup_code 完成初始化")
+		a.log.Warn("尚未创建管理员：请使用安装向导中的初始化码（或部署配置中的 security.setup_code）完成初始化")
 	}
 }
 

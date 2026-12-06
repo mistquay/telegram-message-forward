@@ -78,6 +78,9 @@ func NewRouter(deps Deps) *gin.Engine {
 		authGroup.POST("/logout", deps.Auth.Logout)
 	}
 
+	// 安装向导状态：正常运行模式下恒为已就绪，前端据此跳过向导。
+	r.GET("/api/v1/setup/status", handler.SetupReady)
+
 	// Webhook Source 使用每个 source 自己的 token 鉴权，不能依赖管理后台会话 token。
 	r.POST("/api/v1/sources/:id/webhook", deps.Source.Webhook)
 

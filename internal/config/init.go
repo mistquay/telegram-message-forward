@@ -110,10 +110,16 @@ func ValidateFileReady(path string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(cfg.Database.DSN) == "" || strings.Contains(cfg.Database.DSN, "CHANGE_ME") {
-		return errors.New("database.dsn 仍是占位值")
+	return ValidateReady(cfg)
+}
+
+// ValidateReady 检查启动必填项：数据库 DSN 与 32 字节加密密钥。
+// 两项既可来自配置文件，也可来自环境变量 TMF_DATABASE_DSN / TMF_SECURITY_ENCRYPTION_KEY。
+func ValidateReady(cfg *Config) error {
+	if !UsableDSN(cfg.Database.DSN) {
+		return errors.New("database.dsn 未配置或仍是占位值")
 	}
-	if len(cfg.Security.EncryptionKey) != 32 || strings.Contains(cfg.Security.EncryptionKey, "CHANGE_ME") {
+	if !ValidEncryptionKey(cfg.Security.EncryptionKey) {
 		return errors.New("security.encryption_key 必须是 32 字节真实密钥")
 	}
 	return nil
