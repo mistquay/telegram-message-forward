@@ -78,6 +78,7 @@ type App struct {
 	settingsSvc *appsettings.Service
 	chatArchive *appchatarchive.Service
 	db          *sql.DB
+	runtimeLock *storage.RuntimeLock
 	deps        *Deps
 }
 
@@ -123,6 +124,21 @@ func Build(cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("获取底层数据库连接失败: %w", err)
 	}
+
+	// 先取得单实例锁再迁移：避免两个实例同时执行迁移，也避免新版本在旧实例运行时改动 schema。
+	runtimeLock, acquired, err := storage.TryAcquireRuntimeLock(context.Background(), sqlDB)
+	if err != nil {
+		return nil, err
+	}
+	if !acquired {
+		return nil, errors.New("已有另一个服务实例连接当前数据库，拒绝启动以保护 Telegram session")
+	}
+	built := false
+	defer func() {
+		if !built {
+			_ = runtimeLock.Release()
+		}
+	}()
 
 	if cfg.Database.AutoMigrate {
 		if err := storagemigrate.Run(context.Background(), sqlDB, "up"); err != nil {
@@ -421,8 +437,9 @@ func Build(cfg *config.Config) (*App, error) {
 		AIDigest:     aiDigestSvc,
 	}
 
+	built = true
 	return &App{
-		cfg: cfg, log: log, server: server, workers: workers,
+		cfg: cfg, log: log, server: server, workers: workers, runtimeLock: runtimeLock,
 		srcManager: srcManager, tgLogin: tgLoginSvc, auth: authSvc, aiSched: aiScheduler,
 		mediaStore: mediaStore, settingsSvc: settingsSvc, chatArchive: chatArchiveSvc,
 		db: sqlDB, deps: deps,
@@ -554,18 +571,17 @@ func (a *App) runDataArchiveCleanup(ctx context.Context) {
 }
 
 // Run 启动投递 worker 与 HTTP 服务，阻塞直到 ctx 取消后优雅关闭。
-func (a *App) Run(ctx context.Context) error {
-	runtimeLock, acquired, err := storage.TryAcquireRuntimeLock(ctx, a.db)
-	if err != nil {
-		return err
-	}
-	if !acquired {
-		return errors.New("已有另一个服务实例连接当前数据库，拒绝启动以保护 Telegram session")
-	}
+func (a *App) Run(parent context.Context) error {
+	ctx, cancel := context.WithCancelCause(parent)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		a.watchRuntimeLock(ctx, cancel)
+	}()
 	defer func() {
-		if err := runtimeLock.Release(); err != nil {
-			a.log.Warn("释放运行时单实例锁失败", "err", err)
-		}
+		cancel(nil)
+		<-watchDone
+		a.Close()
 	}()
 
 	a.announceSetupCode(ctx)
@@ -637,12 +653,81 @@ func (a *App) Run(ctx context.Context) error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
-		a.log.Info("收到关闭信号，正在优雅关闭")
+		cause := context.Cause(ctx)
+		if errors.Is(cause, errRuntimeLockLost) {
+			a.log.Error("运行时单实例锁已丢失，停止服务以避免多实例同时运行", "err", cause)
+		} else {
+			a.log.Info("收到关闭信号，正在优雅关闭")
+		}
 		a.srcManager.StopAll(context.Background())
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err := a.server.Shutdown(shutdownCtx)
 		wg.Wait() // 等待 worker 收到 ctx 取消后退出
+		if errors.Is(cause, errRuntimeLockLost) {
+			return cause
+		}
 		return err
+	}
+}
+
+// Close 释放运行时单实例锁。Run 退出时自动调用；只 Build 不 Run 的调用方需自行调用。
+func (a *App) Close() {
+	if a.runtimeLock == nil {
+		return
+	}
+	if err := a.runtimeLock.Release(); err != nil {
+		a.log.Warn("释放运行时单实例锁失败", "err", err)
+	}
+	a.runtimeLock = nil
+}
+
+var errRuntimeLockLost = errors.New("运行时单实例锁丢失")
+
+const (
+	runtimeLockCheckInterval = 15 * time.Second
+	// runtimeLockMaxFailures 是连续无法确认持锁的最大次数（约 2 分钟），超过后停止服务。
+	runtimeLockMaxFailures = 8
+)
+
+// watchRuntimeLock 定期确认单实例锁仍由本进程持有。
+//
+// 持锁连接断开时数据库会自动释放 advisory lock，此时尝试在新连接上重新获取；
+// 锁已被其他实例取得则立即停止服务；数据库暂时不可达时容忍有限次数的失败。
+func (a *App) watchRuntimeLock(ctx context.Context, stop context.CancelCauseFunc) {
+	ticker := time.NewTicker(runtimeLockCheckInterval)
+	defer ticker.Stop()
+	failures := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		held, err := a.runtimeLock.Held(checkCtx)
+		cancel()
+		if err == nil && held {
+			failures = 0
+			continue
+		}
+		a.log.Warn("单实例锁连接异常，尝试重新获取", "err", err)
+		_ = a.runtimeLock.Release()
+		lock, acquired, lockErr := storage.TryAcquireRuntimeLock(ctx, a.db)
+		switch {
+		case lockErr == nil && acquired:
+			a.runtimeLock = lock
+			failures = 0
+			a.log.Info("已重新获取运行时单实例锁")
+		case lockErr == nil && !acquired:
+			stop(fmt.Errorf("%w：已被其他实例持有", errRuntimeLockLost))
+			return
+		default:
+			failures++
+			if failures >= runtimeLockMaxFailures {
+				stop(fmt.Errorf("%w：连续 %d 次无法确认: %v", errRuntimeLockLost, failures, lockErr))
+				return
+			}
+		}
 	}
 }

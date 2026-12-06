@@ -49,6 +49,7 @@ func TestAPIAuthAndCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("装配应用失败: %v", err)
 	}
+	defer app.Close()
 	handler := app.Handler()
 	deps := app.Dependencies()
 	ctx := context.Background()

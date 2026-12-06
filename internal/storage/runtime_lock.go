@@ -38,6 +38,22 @@ func TryAcquireRuntimeLock(ctx context.Context, db *sql.DB) (*RuntimeLock, bool,
 	return &RuntimeLock{conn: conn}, true, nil
 }
 
+// Held 在持锁连接上确认锁仍然有效。连接断开时服务端会自动释放 advisory lock，
+// 此时返回 false 或错误，调用方应尝试重新获取或停止服务。
+func (l *RuntimeLock) Held(ctx context.Context) (bool, error) {
+	if l == nil || l.conn == nil {
+		return false, nil
+	}
+	var held bool
+	err := l.conn.QueryRowContext(ctx, `
+SELECT EXISTS (
+    SELECT 1 FROM pg_locks
+    WHERE locktype = 'advisory' AND classid = $1 AND objid = $2 AND objsubid = 2
+      AND pid = pg_backend_pid() AND granted
+)`, runtimeLockNamespace, runtimeLockKey).Scan(&held)
+	return held, err
+}
+
 // Release 释放运行时单实例锁及其独占连接。
 func (l *RuntimeLock) Release() error {
 	if l == nil || l.conn == nil {
