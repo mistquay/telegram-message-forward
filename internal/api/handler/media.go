@@ -45,12 +45,41 @@ func (h *MediaHandler) Serve(c *gin.Context) {
 	}
 	defer rc.Close()
 
-	contentType := mime.TypeByExtension(path.Ext(key))
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
+	contentType, inline := mediaContentType(key)
 	c.Header("Content-Type", contentType)
+	c.Header("X-Content-Type-Options", "nosniff")
+	// 媒体内容来自外部消息，按不可信内容对待：禁止脚本与同源能力。
+	c.Header("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+	if !inline {
+		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(key)}))
+	}
 	c.Header("Cache-Control", "private, max-age=3600")
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, rc)
+}
+
+// inlineMediaTypes 是可以在浏览器内联展示的媒体类型白名单；
+// 其余类型（含 HTML、SVG、XML、PDF 等可承载脚本的格式）一律按附件下载。
+var inlineMediaTypes = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/bmp":  true,
+	"video/mp4":  true,
+	"video/webm": true,
+	"audio/mpeg": true,
+	"audio/ogg":  true,
+	"audio/mp4":  true,
+	"audio/wav":  true,
+}
+
+// mediaContentType 根据存储键扩展名返回响应类型，以及是否允许内联展示。
+func mediaContentType(key string) (string, bool) {
+	contentType := mime.TypeByExtension(strings.ToLower(path.Ext(key)))
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || !inlineMediaTypes[mediaType] {
+		return "application/octet-stream", false
+	}
+	return mediaType, true
 }
