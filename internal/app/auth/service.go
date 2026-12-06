@@ -370,7 +370,9 @@ func (s *Service) ValidateToken(ctx context.Context, token string) (*Identity, e
 		return nil, err
 	}
 	if sess != nil && user != nil {
-		_ = s.admins.TouchSession(ctx, sess.ID, now)
+		if sess.NeedsTouch(now) {
+			_ = s.admins.TouchSession(ctx, sess.ID, now)
+		}
 		return &Identity{AuthEnabled: s.authEnabled, Authenticated: true, Username: user.Username, CredentialType: "session"}, nil
 	}
 	ok, err := s.apiTokens.ExistsActiveHash(ctx, hash)

@@ -339,7 +339,9 @@ func Build(cfg *config.Config) (*App, error) {
 				return false, err
 			}
 			if sess != nil && user != nil {
-				_ = admins.TouchSession(context.Background(), sess.ID, now)
+				if sess.NeedsTouch(now) {
+					_ = admins.TouchSession(context.Background(), sess.ID, now)
+				}
 				return true, nil
 			}
 			return apiTokens.ExistsActiveHash(context.Background(), hash)

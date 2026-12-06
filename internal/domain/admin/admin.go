@@ -34,6 +34,14 @@ type Session struct {
 	CreatedAt  time.Time
 }
 
+// sessionTouchInterval 是刷新会话最近使用时间的最小间隔：每个请求都写库会多一次数据库往返。
+const sessionTouchInterval = time.Minute
+
+// NeedsTouch 报告是否需要刷新最近使用时间（从未记录或距上次超过一分钟）。
+func (s *Session) NeedsTouch(now time.Time) bool {
+	return s.LastUsedAt == nil || now.Sub(*s.LastUsedAt) >= sessionTouchInterval
+}
+
 // Repository 是管理后台认证仓储接口。
 type Repository interface {
 	CountActiveUsers(ctx context.Context) (int64, error)
