@@ -19,6 +19,9 @@ type Config struct {
 type ServerConfig struct {
 	Addr   string `mapstructure:"addr"`
 	WebDir string `mapstructure:"web_dir"`
+	// TrustedProxies 是可信反向代理的 IP/CIDR 列表。只有来自这些地址的请求，
+	// 才会采信 X-Forwarded-For 等头部识别客户端 IP（用于登录防护）；默认不信任任何代理。
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
 // LogConfig 是日志配置。

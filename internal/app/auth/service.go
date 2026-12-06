@@ -30,6 +30,8 @@ type Service struct {
 
 	setupMu   sync.Mutex
 	setupCode string
+
+	guard *attemptGuard
 }
 
 // NewService 创建登录服务。authEnabled 表示 /api/v1 是否启用 Bearer Token 鉴权。
@@ -40,6 +42,7 @@ func NewService(admins domainadmin.Repository, apiTokens domainapitoken.Reposito
 		tokens:      tokens,
 		authEnabled: authEnabled,
 		sessionTTL:  30 * 24 * time.Hour,
+		guard:       newAttemptGuard(),
 	}
 }
 
@@ -200,16 +203,64 @@ func (s *Service) Bootstrap(ctx context.Context, username, password, setupCode s
 	return s.createSession(ctx, user)
 }
 
+// BootstrapFrom 是带来源防护的 Bootstrap：同一来源多次输错初始化码后暂时锁定。
+func (s *Service) BootstrapFrom(ctx context.Context, clientIP, username, password, setupCode string) (*LoginResult, error) {
+	keys := []string{ipKey("bootstrap", clientIP)}
+	if err := s.guard.allow(keys...); err != nil {
+		return nil, err
+	}
+	res, err := s.Bootstrap(ctx, username, password, setupCode)
+	switch {
+	case errors.Is(err, ErrSetupCode):
+		s.guard.fail(keys, []int{ipFailureThreshold})
+	case err == nil:
+		s.guard.succeed(keys...)
+	}
+	return res, err
+}
+
+// LoginFrom 是带来源防护的 Login：按来源 IP 限速，并对来源与用户名的连续失败指数退避锁定。
+func (s *Service) LoginFrom(ctx context.Context, clientIP, username, password string) (*LoginResult, error) {
+	keys := []string{ipKey("login", clientIP), userKey("login", username)}
+	if err := s.guard.allow(keys...); err != nil {
+		return nil, err
+	}
+	res, err := s.Login(ctx, username, password)
+	switch {
+	case errors.Is(err, ErrInvalidCredential):
+		s.guard.fail(keys, []int{ipFailureThreshold, usernameFailureThreshold})
+	case err == nil:
+		s.guard.succeed(keys...)
+	}
+	return res, err
+}
+
+// dummyPasswordHash 用于用户不存在时执行等价的 bcrypt 校验，避免通过响应时间探测用户名。
+var dummyPasswordHash = sync.OnceValue(func() []byte {
+	hash, err := bcrypt.GenerateFromPassword([]byte("telegram-message-forward-dummy"), bcrypt.DefaultCost)
+	if err != nil {
+		return nil
+	}
+	return hash
+})
+
 // Login 校验用户名密码并签发浏览器会话。
 func (s *Service) Login(ctx context.Context, username, password string) (*LoginResult, error) {
 	user, err := s.admins.GetUserByUsername(ctx, strings.TrimSpace(username))
 	if err != nil {
 		return nil, err
 	}
-	if user == nil {
-		return nil, ErrInvalidCredential
+	hash := dummyPasswordHash()
+	if user != nil {
+		hash = []byte(user.PasswordHash)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+	var matchErr error
+	if err := s.guard.withHashSlot(ctx, func() {
+		matchErr = bcrypt.CompareHashAndPassword(hash, []byte(password))
+	}); err != nil {
+		return nil, err
+	}
+	if user == nil || matchErr != nil {
 		return nil, ErrInvalidCredential
 	}
 	return s.createSession(ctx, user)

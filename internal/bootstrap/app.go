@@ -369,6 +369,7 @@ func Build(cfg *config.Config) (*App, error) {
 		TokenValidator: validator,
 		AuthEnabled:    cfg.Security.AuthEnabled,
 		WebDir:         cfg.Server.WebDir,
+		TrustedProxies: cfg.Server.TrustedProxies,
 		Auth:           handler.NewAuthHandler(authSvc),
 		Account:        handler.NewAccountHandler(accountSvc),
 		AccountLogin:   handler.NewAccountLoginHandler(tgLoginSvc),

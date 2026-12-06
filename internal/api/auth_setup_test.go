@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	appauth "telegram-message-forward/internal/app/auth"
@@ -74,5 +76,27 @@ func TestBootstrapWithoutPreparedSetupCodeIsRejected(t *testing.T) {
 	svc := appauth.NewService(newFakeAdminRepo(), tokens, apptoken.NewService(tokens), true)
 	if _, err := svc.Bootstrap(context.Background(), "admin", "secret-password-123", ""); !errors.Is(err, appauth.ErrSetupCode) {
 		t.Fatalf("未准备初始化码时应拒绝: %v", err)
+	}
+}
+
+// 同一来源连续输错密码后返回 429 与 Retry-After，且不再进行密码校验。
+func TestLoginLockoutReturnsTooManyRequests(t *testing.T) {
+	r := buildRouter(t, true, newFakeTokenRepo())
+	body := map[string]any{"username": "admin", "password": "secret-password-123", "setup_code": testSetupCode}
+	if code, _ := do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", body); code != http.StatusCreated {
+		t.Fatalf("初始化失败: %d", code)
+	}
+	wrong := map[string]any{"username": "admin", "password": "wrong-password"}
+	for i := 0; i < 5; i++ {
+		if code, _ := do(t, r, http.MethodPost, "/api/v1/auth/login", "", wrong); code != http.StatusUnauthorized {
+			t.Fatalf("第 %d 次错误密码应 401，实际 %d", i+1, code)
+		}
+	}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"secret-password-123"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("锁定期内应返回 429 与 Retry-After，实际 %d %v", w.Code, w.Header())
 	}
 }

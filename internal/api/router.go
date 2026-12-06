@@ -18,6 +18,8 @@ type Deps struct {
 	AuthEnabled bool
 	// WebDir 为前端构建产物目录；为空时不托管前端静态文件。
 	WebDir string
+	// TrustedProxies 为可信反向代理列表；为空时客户端 IP 只取 TCP 对端地址。
+	TrustedProxies []string
 
 	Auth           *handler.AuthHandler
 	Account        *handler.AccountHandler
@@ -44,6 +46,12 @@ type Deps struct {
 // NewRouter 构建 gin 引擎并挂载 /api/v1 资源接口。
 func NewRouter(deps Deps) *gin.Engine {
 	r := gin.New()
+	if err := r.SetTrustedProxies(deps.TrustedProxies); err != nil {
+		if deps.Logger != nil {
+			deps.Logger.Error("server.trusted_proxies 配置无效，已改为不信任任何代理", "err", err)
+		}
+		_ = r.SetTrustedProxies(nil)
+	}
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Recovery(deps.Logger))
 

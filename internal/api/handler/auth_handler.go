@@ -2,7 +2,9 @@ package handler
 
 import (
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -44,10 +46,11 @@ func (h *AuthHandler) Bootstrap(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
-	res, err := h.svc.Bootstrap(c.Request.Context(), strings.TrimSpace(req.Username), req.Password, req.SetupCode)
+	res, err := h.svc.BootstrapFrom(c.Request.Context(), c.ClientIP(), strings.TrimSpace(req.Username), req.Password, req.SetupCode)
 	if err != nil {
 		var closed appauth.ErrBootstrapClosed
 		switch {
+		case respondTooManyAttempts(c, err):
 		case errors.As(err, &closed):
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		case errors.Is(err, appauth.ErrSetupCode):
@@ -73,8 +76,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
-	res, err := h.svc.Login(c.Request.Context(), strings.TrimSpace(req.Username), req.Password)
+	res, err := h.svc.LoginFrom(c.Request.Context(), c.ClientIP(), strings.TrimSpace(req.Username), req.Password)
 	if err != nil {
+		if respondTooManyAttempts(c, err) {
+			return
+		}
 		if errors.Is(err, appauth.ErrInvalidCredential) || errors.Is(err, domainadmin.ErrCredentialChanged) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 			return
@@ -170,4 +176,19 @@ func bearerToken(header string) string {
 		return strings.TrimSpace(header[len(prefix):])
 	}
 	return ""
+}
+
+// respondTooManyAttempts 把登录防护错误转换为 429，并给出 Retry-After。
+func respondTooManyAttempts(c *gin.Context, err error) bool {
+	var limited appauth.ErrTooManyAttempts
+	if !errors.As(err, &limited) {
+		return false
+	}
+	seconds := int(math.Ceil(limited.RetryAfter.Seconds()))
+	if seconds < 1 {
+		seconds = 1
+	}
+	c.Header("Retry-After", strconv.Itoa(seconds))
+	c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error()})
+	return true
 }
