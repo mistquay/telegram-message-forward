@@ -106,13 +106,43 @@ http.interceptors.response.use(
   (error) => {
     const url: string = error?.config?.url ?? ''
     const status: number | undefined = error?.response?.status
-    if (status === 401 && !url.startsWith('/auth/')) {
-      setToken('')
-      void unauthorizedHandler?.()
-    }
+    handleUnauthorized(url, status)
     return Promise.reject(error)
   },
 )
+
+function handleUnauthorized(url: string, status: number | undefined): void {
+  if (status === 401 && !url.startsWith('/auth/') && !url.startsWith('/api/v1/auth/')) {
+    setToken('')
+    void unauthorizedHandler?.()
+  }
+}
+
+/**
+ * authFetch 用于 axios 不适合的场景（流式响应、大文件下载）：
+ * 自动携带凭证，401 时与 axios 拦截器一致地清理会话，非 2xx 时抛出后端给出的错误信息。
+ */
+export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  const token = getToken()
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  const resp = await fetch(url, { ...init, headers })
+  if (!resp.ok) {
+    handleUnauthorized(url, resp.status)
+    const text = await resp.text()
+    let message = text
+    try {
+      const parsed = JSON.parse(text) as { error?: unknown }
+      if (typeof parsed?.error === 'string' && parsed.error) message = parsed.error
+    } catch {
+      // 非 JSON 响应体，直接使用原文。
+    }
+    throw new Error(message || `请求失败（HTTP ${resp.status}）`)
+  }
+  return resp
+}
 
 // --- Auth ---
 export const authApi = {
@@ -228,19 +258,10 @@ export const sourcesApi = {
     signal?: AbortSignal,
     force = false,
   ) => {
-    const headers = new Headers()
-    const token = getToken()
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
-    }
-    const resp = await fetch(`/api/v1/sources/sync/stream?account_id=${accountId}&force=${force}`, {
+    const resp = await authFetch(`/api/v1/sources/sync/stream?account_id=${accountId}&force=${force}`, {
       method: 'GET',
-      headers,
       signal,
     })
-    if (!resp.ok) {
-      throw new Error(await resp.text())
-    }
     if (!resp.body) {
       throw new Error('浏览器不支持流式响应')
     }

@@ -1,4 +1,4 @@
-import { getToken } from '@/api/client'
+import { authFetch } from '@/api/client'
 
 interface SaveFileHandle {
   createWritable(): Promise<WritableStream>
@@ -22,16 +22,8 @@ function buildURL(archiveID: number, params: Record<string, string | number | bo
   return `/api/v1/chat-archives/${archiveID}/download?${query.toString()}`
 }
 
-async function request(url: string): Promise<Response> {
-  const headers = new Headers()
-  const token = getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(url, { headers })
-  if (!response.ok) {
-    const body = await response.text()
-    throw new Error(body || `下载失败（HTTP ${response.status}）`)
-  }
-  return response
+function request(url: string): Promise<Response> {
+  return authFetch(url)
 }
 
 export async function downloadArchivePackage(
