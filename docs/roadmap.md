@@ -84,6 +84,7 @@
 - [x] 浏览器会话改为 HttpOnly + SameSite=Strict Cookie，写操作需携带 `X-TMF-Request` 头防 CSRF；管理后台统一设置 CSP、`X-Frame-Options` 等安全头。
 - [x] FlowPage 拆分（`useFlowDraft`、`useFlowRuleToggle`、`utils/flowLabels`），运行时间格式化去重。
 - [x] Naive UI 改为按需自动引入，首屏预加载 JS 由约 1.2 MB 降到约 0.58 MB，不再有超过 600 KB 的 chunk。
+- [x] GitHub Actions 统一升级到当前主版本（checkout v7、setup-go/node v7、upload v7/download v8、buildx v4、build-push v7、login v4），CI 与镜像发布通过。
 - [x] 账号监听自动重启区分授权失效（标记「需重新登录」、不重启），重启后需连续运行 10 分钟才重置退避；补处理跳过已停用来源，界面标注「补处理判断」。
 
 **升级注意**：浏览器会话改为 Cookie 后，升级后需要重新登录一次；脚本调用管理 API 请使用 API Token。
@@ -97,11 +98,10 @@
 ## 4. 下一步候选（按推荐顺序）
 
 1. **浏览器回归与真实环境验收**：上面列出的前端回归点；真实渠道、真实 AI 供应商、Telegram 断线追平与历史补拉（见 `docs/archive/roadmap-chat-archive.md` 第 13 节验证清单）。
-2. **GitHub Actions 主版本升级**：dependabot 已开 PR（setup-go、setup-node、buildx、build-push、download-artifact），因基于旧 master 被漏洞扫描拦下，需 rebase 后合并，并同步把 upload-artifact、checkout、login-action 升到对应主版本。
-3. **前端主版本升级**（由 dependabot 提出）：Vite 8、@vitejs/plugin-vue 6、Pinia 4、vue-router 5、TypeScript 7，需逐个评估破坏性变更。
-4. **镜像版本标签**：发布 `latest` / 语义化版本别名，compose 默认固定版本而非 `nightly`。
-5. **新能力**：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
-6. **前端规范工具**：eslint/prettier（会产生大面积格式改动，宜单独一轮）。
+2. **前端主版本升级**（由 dependabot 提出）：Vite 8、@vitejs/plugin-vue 6、Pinia 4、vue-router 5、TypeScript 7，需逐个评估破坏性变更。
+3. **镜像版本标签**：发布 `latest` / 语义化版本别名，compose 默认固定版本而非 `nightly`。
+4. **新能力**：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
+5. **前端规范工具**：eslint/prettier（会产生大面积格式改动，宜单独一轮）。
 
 ---
 
