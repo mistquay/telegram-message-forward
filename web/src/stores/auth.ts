@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { isAxiosError } from 'axios'
 import { authApi, clearLegacyToken, setupApi } from '@/api/client'
 import type { SetupStatus } from '@/types'
 
@@ -49,10 +50,14 @@ export const useAuthStore = defineStore('auth', {
     async fetchSetup() {
       try {
         this.setup = await setupApi.status()
-      } catch {
-        // 后端不支持安装向导接口（旧版本）时按已就绪处理，交给 /auth/me 判断。
-        this.setup = null
-        return true
+      } catch (e) {
+        // 只有旧版后端（没有该接口，返回 404）才按已就绪处理；
+        // 网络错误或 5xx（如安装服务切换到正式服务的空窗）需要抛出，由调用方重试。
+        if (isAxiosError(e) && e.response?.status === 404) {
+          this.setup = null
+          return true
+        }
+        throw e
       }
       return this.setup.phase === 'ready'
     },

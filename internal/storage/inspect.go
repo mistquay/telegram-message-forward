@@ -16,7 +16,9 @@ var ErrEncryptionKeyMismatch = errors.New("加密密钥与数据库中已有数�
 type DatabaseInspection struct {
 	// Initialized 表示库中已有本服务的 schema（执行过迁移），可能存有加密数据。
 	Initialized bool
-	// KeyVerified 表示已抽样解密成功；库中没有任何密文时为 false。
+	// HasCiphertext 表示库中已有加密数据：此时必须使用原密钥，否则这些数据无法解密。
+	HasCiphertext bool
+	// KeyVerified 表示已抽样解密成功；库中没有任何密文或未提供密钥时为 false。
 	KeyVerified bool
 }
 
@@ -31,7 +33,8 @@ var encryptedColumns = []struct{ table, column string }{
 	{"settings", "secret_encrypted"},
 }
 
-// InspectDatabase 连接 dsn 并探测：能否连通、是否已初始化；decrypt 非 nil 时抽样校验密钥。
+// InspectDatabase 连接 dsn 并探测：能否连通、是否已初始化、是否已有密文；
+// decrypt 非 nil 时用抽到的密文校验密钥。
 //
 // 只做只读查询，不执行迁移、不获取运行时锁。
 func InspectDatabase(ctx context.Context, dsn string, decrypt func([]byte) error) (DatabaseInspection, error) {
@@ -55,7 +58,7 @@ func InspectDatabase(ctx context.Context, dsn string, decrypt func([]byte) error
 	).Scan(&out.Initialized); err != nil {
 		return out, fmt.Errorf("检查数据库结构失败: %w", err)
 	}
-	if !out.Initialized || decrypt == nil {
+	if !out.Initialized {
 		return out, nil
 	}
 
@@ -66,6 +69,10 @@ func InspectDatabase(ctx context.Context, dsn string, decrypt func([]byte) error
 		}
 		if sample == nil {
 			continue
+		}
+		out.HasCiphertext = true
+		if decrypt == nil {
+			return out, nil
 		}
 		if err := decrypt(sample); err != nil {
 			return out, ErrEncryptionKeyMismatch

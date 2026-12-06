@@ -120,7 +120,7 @@ async function doSetup() {
     waitForReady()
   } catch (e) {
     const text = errText(e)
-    if (text.includes('原来的加密密钥')) showMigrateKey.value = true
+    if (text.includes('原来的加密密钥') || text.includes('不匹配')) showMigrateKey.value = true
     message.error(text)
   } finally {
     loading.value = false

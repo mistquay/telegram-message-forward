@@ -82,7 +82,7 @@ func TestConfigureEmptyDatabaseGeneratesKey(t *testing.T) {
 }
 
 func TestConfigureExistingDatabaseRequiresOriginalKey(t *testing.T) {
-	env := &fakeEnv{inspection: Inspection{Initialized: true}}
+	env := &fakeEnv{inspection: Inspection{Initialized: true, HasCiphertext: true}}
 	svc := newTestService(env, Options{})
 	err := svc.Configure(context.Background(), Input{SetupCode: testCode, DSN: "postgres://u:p@h/db"})
 	if !errors.Is(err, ErrKeyRequired) || env.written {
@@ -149,5 +149,17 @@ func TestStatusOnlyModeRejectsSubmissions(t *testing.T) {
 	}
 	if err := svc.Configure(context.Background(), Input{SetupCode: "", DSN: "postgres://u@h/db"}); !errors.Is(err, ErrSetupCode) {
 		t.Fatalf("status-only mode should reject, got %v", err)
+	}
+}
+
+func TestConfigureInitializedDatabaseWithoutCiphertextGeneratesKey(t *testing.T) {
+	// 已建表但没有任何密文（例如向导第一步后数据卷丢失）：不能卡死，应生成新密钥。
+	env := &fakeEnv{inspection: Inspection{Initialized: true}}
+	svc := newTestService(env, Options{})
+	if err := svc.Configure(context.Background(), Input{SetupCode: testCode, DSN: "postgres://u:p@h/db"}); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+	if env.writeKey != "generated-key-0123456789abcdef01" {
+		t.Fatalf("expected generated key, got %+v", env)
 	}
 }

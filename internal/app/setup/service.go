@@ -36,7 +36,7 @@ var (
 	ErrAlreadyConfigured = errors.New("服务已完成配置，无需重复设置")
 	ErrInvalidDSN        = errors.New("请填写 PostgreSQL 连接串，例如 postgres://user:pass@host:5432/db?sslmode=require")
 	ErrInvalidKey        = errors.New("加密密钥必须是 32 个字符")
-	ErrKeyRequired       = errors.New("该数据库已有本服务的数据，请填写原来的加密密钥（encryption_key），否则已保存的 Telegram session 和渠道密钥将无法解密")
+	ErrKeyRequired       = errors.New("该数据库已有加密数据，请填写原来的加密密钥（encryption_key），否则已保存的 Telegram session 和渠道密钥将无法解密")
 	ErrKeyMismatch       = errors.New("加密密钥与数据库中已有数据不匹配，请确认填写的是原来的 encryption_key")
 	ErrBusy              = errors.New("正在处理另一个设置请求，请稍后再试")
 )
@@ -50,7 +50,9 @@ func (e DatabaseError) Unwrap() error { return e.Err }
 // Inspection 是数据库探测结果。
 type Inspection struct {
 	Initialized bool
-	KeyVerified bool
+	// HasCiphertext 表示库中已有加密数据，必须使用原密钥。
+	HasCiphertext bool
+	KeyVerified   bool
 }
 
 // InspectFunc 连接数据库并探测；key 非空时需要校验它能解密库中已有密文，
@@ -207,7 +209,8 @@ func (s *Service) Configure(ctx context.Context, in Input) error {
 		return ErrKeyMismatch
 	case err != nil:
 		return DatabaseError{Err: err}
-	case result.Initialized && key == "":
+	case result.HasCiphertext && key == "":
+		// 只有库里确实存有密文时才要求原密钥；已建表但没有任何加密数据时生成新密钥是安全的。
 		return ErrKeyRequired
 	}
 	if key == "" {

@@ -124,5 +124,5 @@ func inspectDatabase(ctx context.Context, dsn, key string) (appsetup.Inspection,
 	if err != nil {
 		return appsetup.Inspection{}, err
 	}
-	return appsetup.Inspection{Initialized: res.Initialized, KeyVerified: res.KeyVerified}, nil
+	return appsetup.Inspection{Initialized: res.Initialized, HasCiphertext: res.HasCiphertext, KeyVerified: res.KeyVerified}, nil
 }
