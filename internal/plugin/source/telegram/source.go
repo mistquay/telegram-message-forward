@@ -12,6 +12,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	domainaccount "telegram-message-forward/internal/domain/account"
 	domainmessage "telegram-message-forward/internal/domain/message"
@@ -853,13 +854,17 @@ func (p *Plugin) Start(_ context.Context, acc *domainaccount.Account, src *domai
 				for sourceID := range runner.sources {
 					sourceIDs = append(sourceIDs, sourceID)
 				}
+				status, lastError := "error", "监听已异常停止，将自动重试："+err.Error()
+				if isAuthFailure(err) {
+					status, lastError = "unauthorized", "账号登录已失效，请在账号页重新登录："+err.Error()
+				}
 				p.exited[acc.ID] = pluginsource.RunnerStatus{
 					AccountID:         acc.ID,
 					SourceIDs:         sourceIDs,
-					Status:            "error",
+					Status:            status,
 					SubscriptionCount: len(sourceIDs),
 					RecentMessageAt:   runner.recentMessageAt,
-					LastError:         "监听已异常停止，请检查账号状态后重新启用：" + err.Error(),
+					LastError:         lastError,
 				}
 			}
 		}
@@ -1066,13 +1071,22 @@ func (p *Plugin) forwardToSubscriptions(runCtx context.Context, accountID int64,
 }
 
 // ensureAuthorized 校验账号已登录并返回 self 用户（供 updates 管理器获取 self id）。
+var errNotAuthorized = errors.New("账号未登录或登录已失效")
+
+// isAuthFailure 判断 runner 退出是否因为账号授权失效；这类错误重启无效，需要用户重新登录。
+func isAuthFailure(err error) bool {
+	return errors.Is(err, errNotAuthorized) || tgerr.Is(err,
+		"AUTH_KEY_UNREGISTERED", "AUTH_KEY_INVALID", "AUTH_KEY_DUPLICATED",
+		"SESSION_REVOKED", "SESSION_EXPIRED", "USER_DEACTIVATED", "USER_DEACTIVATED_BAN")
+}
+
 func (p *Plugin) ensureAuthorized(ctx context.Context, client *telegram.Client) (*tg.User, error) {
 	st, err := infratelegram.Status(ctx, client)
 	if err != nil {
 		return nil, fmt.Errorf("查询登录状态失败: %w", err)
 	}
 	if st == nil || !st.Authorized || st.User == nil {
-		return nil, errors.New("账号未登录，请先通过 cmd/login 完成登录")
+		return nil, errNotAuthorized
 	}
 	return st.User, nil
 }

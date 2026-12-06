@@ -1,7 +1,11 @@
 package telegram
 
 import (
+	"errors"
+	"fmt"
 	"testing"
+
+	"github.com/gotd/td/tgerr"
 
 	pluginsource "telegram-message-forward/internal/plugin/source"
 )
@@ -27,5 +31,17 @@ func TestExitedRunnerStatusStaysVisibleUntilSourcesStop(t *testing.T) {
 	p.mu.Unlock()
 	if got := p.RunnerStatuses(); len(got) != 0 {
 		t.Fatalf("全部 source 停止后应清除异常记录: %+v", got)
+	}
+}
+
+func TestIsAuthFailure(t *testing.T) {
+	if !isAuthFailure(errNotAuthorized) || !isAuthFailure(fmt.Errorf("wrap: %w", errNotAuthorized)) {
+		t.Fatal("未登录应视为授权失效")
+	}
+	if !isAuthFailure(tgerr.New(401, "AUTH_KEY_UNREGISTERED")) || !isAuthFailure(tgerr.New(401, "SESSION_REVOKED")) {
+		t.Fatal("会话被吊销应视为授权失效")
+	}
+	if isAuthFailure(errors.New("connection reset")) || isAuthFailure(tgerr.New(420, "FLOOD_WAIT_10")) {
+		t.Fatal("网络或限流错误不应视为授权失效")
 	}
 }

@@ -114,12 +114,13 @@ function runnerStatusLabel(source: Source): string {
   if (!source.enabled) return '未启用'
   if (source.runner_status === 'running') return '运行中'
   if (source.runner_status === 'error') return '异常停止'
+  if (source.runner_status === 'unauthorized') return '需重新登录'
   return '未运行'
 }
 
 function runnerStatusType(source: Source): 'success' | 'warning' | 'error' | 'default' {
   if (!source.enabled) return 'default'
-  if (source.runner_status === 'error') return 'error'
+  if (source.runner_status === 'error' || source.runner_status === 'unauthorized') return 'error'
   return source.runner_status === 'running' ? 'success' : 'warning'
 }
 
