@@ -289,6 +289,17 @@ func (r *DeliveryRepository) List(ctx context.Context, status domaindelivery.Sta
 	return out, nil
 }
 
+// OldestDueAt 返回最早一条已到期待处理任务（pending 或到期 retrying）的创建时间。
+func (r *DeliveryRepository) OldestDueAt(ctx context.Context) (*time.Time, error) {
+	var oldest *time.Time
+	err := r.db.WithContext(ctx).Model(&model.DeliveryTask{}).
+		Select("MIN(created_at)").
+		Where("status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= now()))",
+			string(domaindelivery.StatusPending), string(domaindelivery.StatusRetrying)).
+		Scan(&oldest).Error
+	return oldest, err
+}
+
 // Count 统计投递任务数量。status 为空时不统计 cancelled 记录。
 func (r *DeliveryRepository) Count(ctx context.Context, status domaindelivery.Status) (int64, error) {
 	var count int64

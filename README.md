@@ -139,6 +139,12 @@ dispatch:
 
 > ⚠️ `security.encryption_key` 用于加密 Telegram session 和各渠道密钥，丢失或更改后已保存的敏感数据将无法解密。
 
+## 健康检查与指标
+
+- `GET /healthz`：存活检查，进程可响应即返回 200。
+- `GET /readyz`：就绪检查，数据库可用且持有单实例锁时返回 200，否则 503。
+- `GET /api/v1/metrics`：Prometheus 文本格式指标（需 API Token），包括数据库与单实例锁状态、各状态投递任务数、最早待处理任务的等待时长、各状态监听源数量。
+
 ## CLI 工具
 
 管理后台可以完成全部日常操作，CLI 作为补充：

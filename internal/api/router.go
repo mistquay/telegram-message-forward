@@ -37,6 +37,8 @@ type Deps struct {
 	Settings       *handler.SettingsHandler
 	Backup         *handler.BackupHandler
 	Dashboard      *handler.DashboardHandler
+	// Health 为 nil 时只提供 /healthz 存活检查。
+	Health *handler.HealthHandler
 	// ChatArchive 为 nil 时不挂载聊天归档接口。
 	ChatArchive *handler.ChatArchiveHandler
 	// Media 为 nil 时不挂载 /media 端点。
@@ -55,8 +57,12 @@ func NewRouter(deps Deps) *gin.Engine {
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Recovery(deps.Logger))
 
-	health := handler.NewHealthHandler()
+	health := deps.Health
+	if health == nil {
+		health = handler.NewHealthHandler()
+	}
 	r.GET("/healthz", health.Health)
+	r.GET("/readyz", health.Ready)
 
 	// 登录相关端点不经过 Auth 中间件：登录前必须可访问。
 	authGroup := r.Group("/api/v1/auth")
@@ -286,6 +292,7 @@ func NewRouter(deps Deps) *gin.Engine {
 		if deps.Dashboard != nil {
 			v1.GET("/dashboard/summary", deps.Dashboard.Summary)
 		}
+		v1.GET("/metrics", health.Metrics)
 
 		if deps.Backup != nil {
 			backups := v1.Group("/settings/backups")

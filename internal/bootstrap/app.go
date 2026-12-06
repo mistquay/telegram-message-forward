@@ -26,6 +26,7 @@ import (
 	appdelivery "telegram-message-forward/internal/app/delivery"
 	appfilter "telegram-message-forward/internal/app/filter"
 	appflow "telegram-message-forward/internal/app/flow"
+	apphealth "telegram-message-forward/internal/app/health"
 	appingest "telegram-message-forward/internal/app/ingest"
 	appmessage "telegram-message-forward/internal/app/message"
 	appsettings "telegram-message-forward/internal/app/settings"
@@ -79,6 +80,7 @@ type App struct {
 	chatArchive *appchatarchive.Service
 	db          *sql.DB
 	runtimeLock *storage.RuntimeLock
+	lockHealthy *atomic.Bool
 	deps        *Deps
 }
 
@@ -360,6 +362,22 @@ func Build(cfg *config.Config) (*App, error) {
 	tgLoginSvc := apptelegramlogin.NewService(accounts, loginFlows, tgLoginRunner, tgQRRunner, clk, log).
 		UseConnectionController(srcManager)
 
+	lockHealthy := &atomic.Bool{}
+	lockHealthy.Store(true)
+	healthSvc := apphealth.NewService(apphealth.Deps{
+		DB:       sqlDB,
+		Queue:    deliveries,
+		LockHeld: lockHealthy.Load,
+		RunnerStatuses: func() []string {
+			statuses := sourceSvc.RuntimeStatusBySource()
+			out := make([]string, 0, len(statuses))
+			for _, st := range statuses {
+				out = append(out, st.Status)
+			}
+			return out
+		},
+	})
+
 	dashboardSvc := appdashboard.NewService(appdashboard.Deps{
 		Deliveries:   appdashboard.DeliveryRepoStats{Repo: deliveries},
 		Accounts:     accounts,
@@ -389,6 +407,7 @@ func Build(cfg *config.Config) (*App, error) {
 		AuthEnabled:    cfg.Security.AuthEnabled,
 		WebDir:         cfg.Server.WebDir,
 		TrustedProxies: cfg.Server.TrustedProxies,
+		Health:         handler.NewHealthHandler(healthSvc),
 		Auth:           handler.NewAuthHandler(authSvc),
 		Account:        handler.NewAccountHandler(accountSvc),
 		AccountLogin:   handler.NewAccountLoginHandler(tgLoginSvc),
@@ -439,7 +458,7 @@ func Build(cfg *config.Config) (*App, error) {
 
 	built = true
 	return &App{
-		cfg: cfg, log: log, server: server, workers: workers, runtimeLock: runtimeLock,
+		cfg: cfg, log: log, server: server, workers: workers, runtimeLock: runtimeLock, lockHealthy: lockHealthy,
 		srcManager: srcManager, tgLogin: tgLoginSvc, auth: authSvc, aiSched: aiScheduler,
 		mediaStore: mediaStore, settingsSvc: settingsSvc, chatArchive: chatArchiveSvc,
 		db: sqlDB, deps: deps,
@@ -709,8 +728,10 @@ func (a *App) watchRuntimeLock(ctx context.Context, stop context.CancelCauseFunc
 		cancel()
 		if err == nil && held {
 			failures = 0
+			a.lockHealthy.Store(true)
 			continue
 		}
+		a.lockHealthy.Store(false)
 		a.log.Warn("单实例锁连接异常，尝试重新获取", "err", err)
 		_ = a.runtimeLock.Release()
 		lock, acquired, lockErr := storage.TryAcquireRuntimeLock(ctx, a.db)
@@ -718,6 +739,7 @@ func (a *App) watchRuntimeLock(ctx context.Context, stop context.CancelCauseFunc
 		case lockErr == nil && acquired:
 			a.runtimeLock = lock
 			failures = 0
+			a.lockHealthy.Store(true)
 			a.log.Info("已重新获取运行时单实例锁")
 		case lockErr == nil && !acquired:
 			stop(fmt.Errorf("%w：已被其他实例持有", errRuntimeLockLost))

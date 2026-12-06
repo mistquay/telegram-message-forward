@@ -163,3 +163,27 @@ func TestDeliveryRequeueRaisesZeroMaxAttempts(t *testing.T) {
 		t.Fatalf("重试后应 pending 且 max_attempts=%d: %+v", domaindelivery.MinRequeueAttempts, got)
 	}
 }
+
+func TestDeliveryOldestDueAt(t *testing.T) {
+	db := pgtest.Open(t)
+	repo := repository.NewDeliveryRepository(db)
+	ctx := context.Background()
+	if oldest, err := repo.OldestDueAt(ctx); err != nil || oldest != nil {
+		t.Fatalf("空队列应返回 nil: %v %v", oldest, err)
+	}
+	createLeaseTestTasks(t, db, 2, 3)
+	if err := db.Exec("UPDATE delivery_tasks SET created_at = now() - interval '10 minutes' WHERE origin_id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	oldest, err := repo.OldestDueAt(ctx)
+	if err != nil || oldest == nil || time.Since(*oldest) < 9*time.Minute {
+		t.Fatalf("应返回最早任务的创建时间: %v %v", oldest, err)
+	}
+	// 未到期的 retrying 任务不计入积压。
+	if err := db.Exec("UPDATE delivery_tasks SET status = 'retrying', next_retry_at = now() + interval '1 hour'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if oldest, err := repo.OldestDueAt(ctx); err != nil || oldest != nil {
+		t.Fatalf("未到期的重试任务不应计入: %v %v", oldest, err)
+	}
+}
