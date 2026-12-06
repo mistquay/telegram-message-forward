@@ -1,0 +1,131 @@
+# 路线图与当前状态
+
+本文件是项目进度的**唯一入口**：做到哪、下一步做什么、做的时候注意什么。
+设计依据见 `docs/product-architecture-v1.md`（含现状勘误）；历次迭代的详细执行清单已归档到 `docs/archive/`。
+
+约定：`[x]` 已完成并验证，`[~]` 进行中或待外部验收，`[ ]` 未开始。完成一项就更新勾选。
+
+---
+
+## 1. 当前状态快照（2026-12-06）
+
+**产品形态**
+
+- 主链路始终 Flow-only：Source → Flow → Queue → Sink。旧 Rule 引擎、`rules` 表与 `flow_engine.mode` 已下线。
+- 两条独立旁路：**AI 整理**（定时批处理，独立投递 origin）与**聊天归档**（历史拉取、检索、导出，不进 Flow、不写 `messages`）。三者只共享过滤能力，禁止合并编排模型。
+- Source：Telegram 用户账号（gotd/td，每账号一个 runner）、RSS、Webhook。Sink：企业微信群机器人/应用消息、钉钉、飞书、Bark、ntfy、Gotify、SMTP、通用 Webhook。
+- 过滤体系（2026-10）：统一编译与求值、版本快照、决策记录、只读预演。运维说明见 `docs/filter-operations.md`。
+
+**模块现状**
+
+| 模块 | 状态 |
+|---|---|
+| Flow 引擎、过滤/处理器、模板渲染 | ✅ 已实现 + 单测 |
+| 投递队列与 worker（租约、重试、优雅关闭） | ✅ 已实现 + 单测；SQL 语义有集成测试，待 CI 首次运行 |
+| Telegram Source（实时、历史补拉、编辑补发、媒体下载、HTTP/SOCKS 代理） | ✅ 已实现；真实账号联调为主要验证方式 |
+| 9 个 Sink 插件 + 媒体能力矩阵 | ✅ 已实现 + 单测；真实渠道联调待做 |
+| AI 整理、聊天归档 | ✅ 已实现 + 单测；真实 AI 供应商联调待做 |
+| 管理后台（Vue 3 + Naive UI） | ✅ 已实现，构建与前端单测通过 |
+| CI（格式、vet、race、PostgreSQL 集成测试、漏洞扫描、多架构镜像） | ✅ 已配置，待首次运行确认 |
+
+---
+
+## 2. 本轮：加固冲刺（2026-12，已完成）
+
+范围由 2026-12-06 的项目审查确定：暂缓新功能，先补安全边界、投递可靠性、测试基建与文档。
+
+**安全**
+
+- [x] 外部输入的媒体字段只保留 URL 与元信息；ingest 与 worker 只读取媒体目录、Source 临时目录内的文件。
+- [x] `/media` 端点按扩展名白名单内联展示，其余强制下载，并补充 `nosniff` 与沙箱 CSP。
+- [x] 首次初始化管理员需要一次性初始化码（启动日志输出，或 `TMF_SECURITY_SETUP_CODE` 预置）；初始密码与改密使用同一强度规则。
+- [x] 登录与初始化按来源 IP 失败锁定（指数退避，最长 15 分钟），限制 bcrypt 并发，消除用户名时序差；新增 `server.trusted_proxies`。
+
+**可靠性**
+
+- [x] worker 逐条领取，单任务执行期限小于可见性超时；状态与进度写回校验租约（`locked_by`）。
+- [x] 超时回收计一次尝试，达到上限置 dead；投递 panic 记为失败尝试。
+- [x] 优雅关闭：停止领取，执行中任务最多再运行 8 秒，中断的任务放回队列且不计次数；启动后立即回收上次遗留任务。
+- [x] 先取单实例锁再执行迁移；锁连接定期确认，丢锁时重新获取，失败则停止服务。
+- [x] ingest 对瞬时失败（Flow 读取、入队事务）做有限重试。
+- [x] Telegram 账号 runner 异常退出后保留错误状态，界面显示「异常停止」。
+- [x] AI 整理取消任务不再写入 `max_attempts=0`，手动重试至少给予 3 次机会。
+
+**测试、CI 与部署**
+
+- [x] 数据库集成测试统一使用 `internal/storage/pgtest`：只连本机库、每个测试独立 schema，不再读取 `configs/config.yaml`。
+- [x] CI：gofmt、`go vet`、`go test -race`（挂 PostgreSQL 服务）、前端单测、govulncheck、dependabot。
+- [x] docker-compose 挂载 `./data`，`stop_grace_period: 20s`；镜像预建 nonroot 可写的 `/app/data`。
+- [x] 前端流式同步与归档下载统一 401 处理；页面专用依赖不再进入首屏预加载。
+
+**本轮未能本地验证、需在 CI 或部署时确认**
+
+- [~] 新增的 SQL（租约写回、回收计数、运行锁确认）与历史集成测试：本机无 PostgreSQL，待 CI 首次运行。
+- [~] Dockerfile 预建数据目录的镜像构建：本机无 Docker，待 CI 构建镜像时确认。
+- [~] 前端分包调整只做了构建验证，未在浏览器中逐页回归。
+
+---
+
+## 3. 下一步候选（按推荐顺序）
+
+1. **可观测与自愈**：`/readyz`（数据库、运行锁、最老 pending 任务年龄）、基础指标（队列积压、dead 数、runner 状态）；Telegram runner 异常退出后按退避自动重启（需真实账号验证）。
+2. **ingest 对账**：定期重跑近期决策为 `dispatch_rolled_back` / `dispatch_not_started` / `commit_unknown` / `flow_load_failed` 的消息，限制次数。
+3. **升级 gotd/td**（当前 v0.154，上游已到 v0.177）：单独一轮兼容性验证，关注 Telegram layer 变化。
+4. **会话改为 HttpOnly Cookie + 管理后台 CSP**：当前浏览器会话 token 存 localStorage（有效期 30 天）。需要同时处理 CSRF。
+5. **前端整理**：FlowPage 拆分（草稿状态、画布操作、旧规则编辑）、时间格式化去重、eslint/prettier、naive-ui 按需注册以消除大 chunk 告警。
+6. **真实环境验收**：真实渠道、真实 AI 供应商、Telegram 断线追平与历史补拉（见 `docs/archive/roadmap-chat-archive.md` 第 13 节验证清单）。
+7. **新能力**（需另行确认）：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
+
+---
+
+## 4. 已知限制与技术债
+
+- 投递语义为 at-least-once：消息与投递任务幂等，但外部渠道可能收到重复消息（例如回收后的重试），且可能乱序。
+- Telegram updates 状态只在内存：停机窗口内的实时更新依赖启动补漏（历史补拉开关）追平。
+- 登录失败锁定在反向代理后面需要配置 `server.trusted_proxies`，否则所有访问者共用一个来源。
+- 镜像标签只有 `nightly` 与 `v*`；compose 默认跟随 `nightly`，生产环境建议固定版本标签。
+- `@types/qrcode` 位于前端 `dependencies`（应为 devDependencies），不影响产物。
+
+---
+
+## 5. 关键约束速查（改代码前必读）
+
+- **依赖方向**：domain 不依赖 api/storage/plugin/infra；api 不碰 GORM；plugin/sink 不查库；plugin/source 不跑过滤；dispatch 不解析 Telegram 原始消息。
+- **gotd/td** 只在 `infra/telegram` 与 `plugin/source/telegram`；**GORM** 只在 `internal/storage`，repository 返回 domain。
+- **schema 变更**只新增 `migrations/` 下的 goose SQL，不修改已执行的 migration，不用 AutoMigrate。
+- **敏感字段**（session、secret、代理密码、app_hash）经 `infra/crypto` 加密落库；Telegram session、验证码、2FA、主密钥不回显、不进日志；渠道配置类凭证按约定可回显编辑。
+- **插件注册**用编译期 `init()` + `Register()`。
+- **AI 整理与 Flow 是两条独立产品线**，只共享过滤能力。
+- 改 Go 代码后 `go build ./...` 与 `go test ./...`；改前端后 `cd web && npm run build && npm test`。
+- 数据库集成测试：设置 `TMF_TEST_DSN` 为本机 PostgreSQL（如 `postgres://postgres:postgres@127.0.0.1:5432/tmf_test?sslmode=disable`），测试自动建独立 schema；切勿指向生产库。
+
+---
+
+## 6. 环境与运维备忘
+
+- 托管 PostgreSQL（如 Supabase）请使用 session 模式连接（端口 5432），不要用事务池（6543）：会触发预处理语句冲突 `42P05`，且 session 级 advisory lock（单实例锁）在事务池下无效。仍偶发 `42P05` 时在 DSN 末尾加 `default_query_exec_mode=simple_protocol`。
+- 自定义 schema 通过数据库角色的默认 `search_path` 生效。
+- 本地真实配置 `configs/config.yaml` 已被 `.gitignore` 忽略，含明文凭据，切勿 `git add -f`。
+- 常用命令：
+
+```bash
+go run ./cmd/migrate -config ./configs/config.yaml up|status|down
+go run ./cmd/server  -config ./configs/config.yaml
+curl http://localhost:8080/healthz
+```
+
+---
+
+## 7. 归档文档
+
+| 文件 | 内容 |
+|---|---|
+| `docs/archive/roadmap-v1.md` | v1 里程碑 M1–M5（主链路、Telegram、企业微信、管理 API、Web UI） |
+| `docs/archive/roadmap-v2.md` | v2 体验改造 |
+| `docs/archive/roadmap-v3.md` | v3 媒体、规则、插件与观测增强 |
+| `docs/archive/roadmap-v4.md` | v4 AI 整理与 Flow 图引擎（第 18 章） |
+| `docs/archive/roadmap-next-sprint.md` | 可靠与体验闭环冲刺（历史补拉、Dashboard、Flow 模板、HTTP 代理） |
+| `docs/archive/roadmap-chat-archive.md` | 聊天归档执行清单与真实验收项 |
+| `docs/archive/filter-refactor-plan.md` | 过滤体系重构执行与验收记录 |
+
+归档文档保留当时的表述，其中的「待办」「技术债」可能已经过时，以本文件为准。

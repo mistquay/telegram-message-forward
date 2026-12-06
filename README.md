@@ -191,4 +191,4 @@ go build ./...       # 后端编译
 cd web && npm run build   # 前端构建（类型检查 + 打包）
 ```
 
-协作规范见 [AGENTS.md](AGENTS.md)，架构设计见 [docs/product-architecture-v1.md](docs/product-architecture-v1.md)，开发进度见 docs/roadmap-v*.md。
+协作规范见 [AGENTS.md](AGENTS.md)，架构设计见 [docs/product-architecture-v1.md](docs/product-architecture-v1.md)，开发进度见 [docs/roadmap.md](docs/roadmap.md)。
