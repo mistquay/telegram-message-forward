@@ -24,9 +24,11 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
+        // 只把多页面共用的基础库合并成固定 chunk（便于缓存）；@vue-flow 等页面专用依赖
+        // 不归入公共 chunk，交给 Rollup 跟随所在路由懒加载，避免首屏预加载。
         manualChunks(id) {
           if (!id.includes('node_modules')) return
-          if (/[\\/]node_modules[\\/](vue|vue-router|pinia)[\\/]/.test(id)) return 'vue-core'
+          if (/[\\/]node_modules[\\/](vue|@vue|vue-router|pinia)[\\/]/.test(id)) return 'vue-core'
           if (id.includes('node_modules/naive-ui')) return 'naive-ui'
           if (
             id.includes('node_modules/@css-render') ||
@@ -46,7 +48,6 @@ export default defineConfig({
             return 'content-tools'
           }
           if (id.includes('node_modules/axios')) return 'http-client'
-          return 'vendor'
         },
       },
     },
