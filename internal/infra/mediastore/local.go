@@ -58,6 +58,9 @@ func (l *Local) PutFile(_ context.Context, key, srcPath string) (string, error) 
 	return dst, nil
 }
 
+// Dir 返回本地媒体目录。
+func (l *Local) Dir() string { return l.dir }
+
 // PublicURL 生成带过期时间与 HMAC 签名的媒体访问 URL。
 func (l *Local) PublicURL(_ context.Context, key string) (string, error) {
 	if l.publicBaseURL == "" {

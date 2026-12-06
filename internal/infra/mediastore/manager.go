@@ -43,6 +43,14 @@ func (m *Manager) Retention() time.Duration {
 	return 0
 }
 
+// LocalDir 返回当前生效的本地媒体目录（对象存储模式下为本地缓存目录）。
+func (m *Manager) LocalDir() string {
+	if b := m.cur.Load(); b != nil && b.local != nil {
+		return b.local.Dir()
+	}
+	return ""
+}
+
 // PutFile 委托当前存储。
 func (m *Manager) PutFile(ctx context.Context, key, srcPath string) (string, error) {
 	b := m.cur.Load()

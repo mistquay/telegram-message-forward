@@ -209,7 +209,7 @@ func (w *Worker) deliver(ctx context.Context, task *domaindelivery.Task) (*plugi
 		}, nil
 	}
 
-	media := w.publicMedia(ctx, msg.Media)
+	media := w.publicMedia(ctx, w.trustedMedia(msg.Media))
 	media, cleanup := w.localUploadMedia(ctx, caps, media)
 	defer cleanup()
 	fallbackText := appendTextSuffix(mediaFallbackText(rendered.Text, media, msg.OriginalURL), task.TextSuffix)
@@ -436,6 +436,27 @@ func supportsMediaItem(c domainsink.Capabilities, item domainmessage.Media) bool
 		}
 	}
 	return false
+}
+
+// trustedMedia 返回媒体副本，并清除不在受信目录内的本地路径。
+func (w *Worker) trustedMedia(media []domainmessage.Media) []domainmessage.Media {
+	if len(media) == 0 {
+		return media
+	}
+	roots := []string{mediastore.SourceTempDir()}
+	if d, ok := w.media.(interface{ LocalDir() string }); ok {
+		roots = append(roots, d.LocalDir())
+	}
+	out := append([]domainmessage.Media(nil), media...)
+	for i := range out {
+		if out[i].LocalPath == "" || mediastore.IsTrustedLocalPath(out[i].LocalPath, roots...) {
+			continue
+		}
+		// 只读取媒体目录或 Source 临时目录内的文件；其余路径丢弃，必要时按 StorageKey 从存储层恢复。
+		w.log.Warn("忽略媒体目录之外的本地路径", "media_index", i)
+		out[i].LocalPath = ""
+	}
+	return out
 }
 
 // publicMedia 为有 StorageKey 但无公网地址的媒体生成访问 URL。

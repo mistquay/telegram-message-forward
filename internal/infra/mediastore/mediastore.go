@@ -82,6 +82,26 @@ func IsWithinDir(dir, p string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// IsTrustedLocalPath 判断 p 是否位于任一受信根目录内；相对路径按当前工作目录解析。
+func IsTrustedLocalPath(p string, roots ...string) bool {
+	if p == "" {
+		return false
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return false
+	}
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		if absRoot, err := filepath.Abs(root); err == nil && IsWithinDir(absRoot, abs) {
+			return true
+		}
+	}
+	return false
+}
+
 // moveFile 移动文件；跨卷 rename 失败时退化为复制后删除源文件。
 func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
