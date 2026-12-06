@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"telegram-message-forward/internal/dispatch"
+	"telegram-message-forward/internal/domain/decision"
 	domainflow "telegram-message-forward/internal/domain/flow"
 	domainmessage "telegram-message-forward/internal/domain/message"
 	"telegram-message-forward/internal/flowengine"
@@ -56,5 +57,27 @@ func TestIngestRetryIsBounded(t *testing.T) {
 	}
 	if flows.calls != 1+len(processRetryDelays) {
 		t.Fatalf("重试次数应有上限，实际调用 %d 次", flows.calls)
+	}
+}
+
+type countingDecisions struct {
+	decision.Repository
+	records []decision.Record
+}
+
+func (r *countingDecisions) Create(_ context.Context, rec *decision.Record) error {
+	r.records = append(r.records, *rec)
+	return nil
+}
+
+// 重试过程中只在最终放弃时写入一条失败决策，避免统计重复计数。
+func TestIngestRecordsFailureDecisionOnce(t *testing.T) {
+	withFastRetry(t)
+	decisions := &countingDecisions{}
+	svc := NewService(cursorMessageRepo{}, &flakyFlowRepo{failures: 100}, flowengine.NewEngine(), dispatch.NewQueue(&editTaskRepo{}, 3), clock.System{}, testLogger()).
+		UseDecisions(decisions)
+	_ = svc.Ingest(context.Background(), &domainmessage.NormalizedMessage{SourceID: 1, ExternalMessageID: 7, Text: "hi"})
+	if len(decisions.records) != 1 || decisions.records[0].Evaluation.Status != "error" {
+		t.Fatalf("应只记录 1 条失败决策，实际 %+v", decisions.records)
 	}
 }

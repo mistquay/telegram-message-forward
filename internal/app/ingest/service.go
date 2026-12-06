@@ -146,22 +146,34 @@ func (e transientError) Unwrap() error { return e.err }
 var processRetryDelays = []time.Duration{200 * time.Millisecond, time.Second}
 
 // processWithRetry 对瞬时失败做有限重试。消息落库与投递任务创建均幂等，重跑是安全的。
+// 失败决策只在放弃时记录一次，避免重试在决策记录与统计中重复计数。
 func (s *Service) processWithRetry(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool) error {
+	trigger := "new"
+	if edit {
+		trigger = "edit"
+	}
+	giveUp := func(attempts int, failure *decision.Evaluation, err error) error {
+		if failure != nil {
+			err = errors.Join(err, saveDecision(context.WithoutCancel(ctx), s.decisions, msg, trigger, *failure))
+		}
+		s.log.Error("消息处理失败", "message_id", msg.ID, "source_id", msg.SourceID, "attempts", attempts, "err", err)
+		return err
+	}
 	for i := 0; ; i++ {
-		err := s.process(ctx, msg, edit)
+		failure, err := s.process(ctx, msg, edit)
+		if err == nil {
+			return nil
+		}
 		var transient transientError
-		if err == nil || !errors.As(err, &transient) || i >= len(processRetryDelays) {
-			if err != nil {
-				s.log.Error("消息处理失败", "message_id", msg.ID, "source_id", msg.SourceID, "attempts", i+1, "err", err)
-			}
-			return err
+		if !errors.As(err, &transient) || i >= len(processRetryDelays) {
+			return giveUp(i+1, failure, err)
 		}
 		s.log.Warn("消息处理暂时失败，稍后重试", "message_id", msg.ID, "source_id", msg.SourceID, "attempt", i+1, "err", err)
 		timer := time.NewTimer(processRetryDelays[i])
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return err
+			return giveUp(i+1, failure, err)
 		case <-timer.C:
 		}
 	}
@@ -183,12 +195,15 @@ func (s *Service) evaluate(ctx context.Context, msg *domainmessage.NormalizedMes
 	return s.flowEngine.EvaluateDetailed(ctx, msg, flows)
 }
 
-func (s *Service) process(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool) error {
+// process 求值并入队。失败时返回需要记录的失败决策（由调用方在放弃重试时写入）；
+// 成功路径的决策与投递任务在同一事务内提交。
+func (s *Service) process(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool) (*decision.Evaluation, error) {
 	matches, result, err := s.evaluate(ctx, msg)
 	trigger := "new"
 	if edit {
 		trigger = "edit"
 	}
+	var failure *decision.Evaluation
 	if err == nil {
 		work := func(queue *dispatch.Queue, records decision.Repository) error {
 			enqueueErr := enqueue(ctx, queue, msg, matches, edit, &result)
@@ -222,16 +237,17 @@ func (s *Service) process(ctx context.Context, msg *domainmessage.NormalizedMess
 						}
 					}
 				}
-				err = transientError{errors.Join(err, saveDecision(ctx, s.decisions, msg, trigger, result))}
+				failure = &result
+				err = transientError{err}
 			}
 		} else if workErr := work(s.queue, s.decisions); workErr != nil {
 			err = transientError{workErr}
 		}
 	} else {
-		err = errors.Join(err, saveDecision(ctx, s.decisions, msg, trigger, result))
+		failure = &result
 	}
 	s.log.Info("消息处理完成", "message_id", msg.ID, "source_id", msg.SourceID, "revision", msg.ContentRevision, "trigger", trigger, "result", result.Status)
-	return err
+	return failure, err
 }
 
 func enqueue(ctx context.Context, queue *dispatch.Queue, msg *domainmessage.NormalizedMessage, matches []domainflow.Match, edit bool, result *decision.Evaluation) error {
