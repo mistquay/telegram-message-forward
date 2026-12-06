@@ -176,3 +176,66 @@ export function isPlaceholderNode(node: FlowNode): boolean {
   }
   return false
 }
+
+/** 分步向导的选择结果。 */
+export interface WizardFlowInput {
+  name: string
+  sourceIds: number[]
+  sinkIds: number[]
+  templateId?: number | null
+  // 包含任一关键词才转发；留空表示不按关键词筛选。
+  includeKeywords?: string[]
+  // 包含任一排除词则不转发。
+  excludeKeywords?: string[]
+}
+
+/**
+ * 按向导选择生成转发规则：来源 →（有关键词时）过滤 → 各目标渠道。
+ * 多个来源、多个渠道共用同一个过滤节点。
+ */
+export function buildWizardFlow(input: WizardFlowInput): Flow {
+  const include = (input.includeKeywords ?? []).map((k) => k.trim()).filter(Boolean)
+  const exclude = (input.excludeKeywords ?? []).map((k) => k.trim()).filter(Boolean)
+  const nodes: FlowNode[] = []
+  const edges: FlowEdge[] = []
+  let nextId = -1
+  const rowY = (i: number, n: number) => 120 + (i - (n - 1) / 2) * 110
+
+  const sourceNodes = input.sourceIds.map((id, i) => {
+    const n = node(nextId--, 'source', { x: 40, y: rowY(i, input.sourceIds.length) }, { ref_id: id })
+    nodes.push(n)
+    return n
+  })
+
+  let upstream = sourceNodes
+  const conditions = [
+    ...(include.length ? [{ type: 'keyword_contains', config: { keywords: include, case_sensitive: false } }] : []),
+    ...(exclude.length ? [{ type: 'keyword_excludes', config: { keywords: exclude, case_sensitive: false } }] : []),
+  ]
+  if (conditions.length) {
+    const filter = node(nextId--, 'filter', { x: 320, y: 120 }, { config: { conditions } as FlowNodeConfig })
+    nodes.push(filter)
+    for (const s of sourceNodes) edges.push(edge(s.id, filter.id))
+    upstream = [filter]
+  }
+
+  input.sinkIds.forEach((id, i) => {
+    const extra: Partial<FlowNode> = { ref_id: id }
+    if (input.templateId && input.templateId > 0) extra.template_id = input.templateId
+    const target = node(nextId--, 'target', { x: conditions.length ? 600 : 360, y: rowY(i, input.sinkIds.length) }, extra)
+    nodes.push(target)
+    for (const u of upstream) edges.push(edge(u.id, target.id))
+  })
+
+  return {
+    id: 0,
+    name: input.name.trim() || '新转发规则',
+    enabled: true,
+    priority: 0,
+    stop_on_match: false,
+    nodes,
+    edges,
+    created_at: '',
+    updated_at: '',
+  }
+}

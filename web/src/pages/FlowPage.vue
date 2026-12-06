@@ -11,6 +11,7 @@ import FlowPreviewPanel from '@/components/flow/FlowPreviewPanel.vue'
 import FlowTopology from '@/components/flow/FlowTopology.vue'
 import { conditionSummary } from '@/utils/filterConditions'
 import FlowCanvas from '@/components/flow/FlowCanvas.vue'
+import FlowWizardModal from '@/components/flow/FlowWizardModal.vue'
 import RouteInspector from '@/components/flow/RouteInspector.vue'
 import ResourceShelf from '@/components/flow/ResourceShelf.vue'
 import type {
@@ -784,6 +785,14 @@ async function deleteFlow() {
 
 const { toggleRule } = useFlowRuleToggle({ flows, rules, message, refresh })
 
+// 分步向导：常见的「来源 →（关键词）→ 渠道」不用在画布上手动连线。
+const showWizard = shallowRef(false)
+
+async function onWizardCreated(flow: Flow) {
+  await refresh()
+  await selectFlow(flow.id)
+}
+
 async function openCreateRule() {
   const sel = selection.value
   await newFlow()
@@ -872,9 +881,12 @@ onBeforeUnmount(() => {
     >
       <template #actions>
         <NButton secondary :disabled="!inspectedFlow" @click="showExecution = true">真实结构 / 预演</NButton>
-        <NButton type="primary" @click="openCreateRule">
+        <NButton secondary @click="openCreateRule">
+          {{ selection && selection.kind !== 'rule' ? '沿选中项新建' : '在画布上新建' }}
+        </NButton>
+        <NButton type="primary" @click="showWizard = true">
           <template #icon><ClayIcon name="plus" :size="16" /></template>
-          {{ selection && selection.kind !== 'rule' ? '沿选中项建转发规则' : '新建转发规则' }}
+          新建转发规则
         </NButton>
         <NButton secondary :loading="loading" @click="refresh">
           <template #icon><ClayIcon name="refresh" :size="16" /></template>
@@ -1006,7 +1018,7 @@ onBeforeUnmount(() => {
             <NSpace>
               <NButton v-if="boardFilterActive" secondary @click="clearBoardFilters">清除筛选</NButton>
               <NButton v-else secondary @click="showUnusedNodes = true">显示未接入资源</NButton>
-              <NButton type="primary" @click="openCreateRule">新建转发规则</NButton>
+              <NButton type="primary" @click="showWizard = true">新建转发规则</NButton>
             </NSpace>
           </template>
         </NEmpty>
@@ -1187,6 +1199,7 @@ onBeforeUnmount(() => {
       </NTabs>
       <NEmpty v-else description="请先选中一个转发规则" />
     </NModal>
+    <FlowWizardModal v-model:show="showWizard" :sources="sources" :sinks="sinks" :templates="templates" @created="onWizardCreated" />
   </div>
 </template>
 
