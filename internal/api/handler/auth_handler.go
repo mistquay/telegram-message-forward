@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"telegram-message-forward/internal/api/dto"
+	"telegram-message-forward/internal/api/middleware"
 	appauth "telegram-message-forward/internal/app/auth"
 	domainadmin "telegram-message-forward/internal/domain/admin"
 )
@@ -62,6 +63,7 @@ func (h *AuthHandler) Bootstrap(c *gin.Context) {
 		}
 		return
 	}
+	middleware.SetSessionCookie(c, res.Token, res.ExpiresAt)
 	c.JSON(http.StatusCreated, gin.H{"data": dto.LoginResultDTO{
 		Authenticated: res.Authenticated,
 		Token:         res.Token,
@@ -88,6 +90,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	middleware.SetSessionCookie(c, res.Token, res.ExpiresAt)
 	c.JSON(http.StatusOK, gin.H{"data": dto.LoginResultDTO{
 		Authenticated: res.Authenticated,
 		Token:         res.Token,
@@ -103,7 +106,11 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请填写当前密码和新密码"})
 		return
 	}
-	err := h.svc.ChangePassword(c.Request.Context(), bearerToken(c.GetHeader("Authorization")), req.CurrentPassword, req.NewPassword)
+	token, ok := sessionTokenForWrite(c)
+	if !ok {
+		return
+	}
+	err := h.svc.ChangePassword(c.Request.Context(), token, req.CurrentPassword, req.NewPassword)
 	if err != nil {
 		switch {
 		case errors.Is(err, appauth.ErrSessionRequired):
@@ -115,6 +122,7 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		}
 		return
 	}
+	middleware.ClearSessionCookie(c)
 	c.Status(http.StatusNoContent)
 }
 
@@ -125,7 +133,11 @@ func (h *AuthHandler) ChangeUsername(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请填写当前密码和新用户名"})
 		return
 	}
-	err := h.svc.ChangeUsername(c.Request.Context(), bearerToken(c.GetHeader("Authorization")), req.CurrentPassword, req.NewUsername)
+	token, ok := sessionTokenForWrite(c)
+	if !ok {
+		return
+	}
+	err := h.svc.ChangeUsername(c.Request.Context(), token, req.CurrentPassword, req.NewUsername)
 	if err != nil {
 		switch {
 		case errors.Is(err, appauth.ErrSessionRequired):
@@ -139,12 +151,13 @@ func (h *AuthHandler) ChangeUsername(c *gin.Context) {
 		}
 		return
 	}
+	middleware.ClearSessionCookie(c)
 	c.Status(http.StatusNoContent)
 }
 
 // Me GET /auth/me — 返回当前登录身份状态。
 func (h *AuthHandler) Me(c *gin.Context) {
-	token := bearerToken(c.GetHeader("Authorization"))
+	token, _ := middleware.RequestToken(c)
 	id, err := h.svc.Me(c.Request.Context(), token)
 	if err != nil {
 		respondError(c, err)
@@ -161,21 +174,26 @@ func (h *AuthHandler) Me(c *gin.Context) {
 
 // Logout POST /auth/logout — 吊销当前浏览器会话，前端清理本地凭证。
 func (h *AuthHandler) Logout(c *gin.Context) {
-	token := bearerToken(c.GetHeader("Authorization"))
+	token, ok := sessionTokenForWrite(c)
+	if !ok {
+		return
+	}
 	if err := h.svc.Logout(c.Request.Context(), token); err != nil {
 		respondError(c, err)
 		return
 	}
+	middleware.ClearSessionCookie(c)
 	c.Status(http.StatusNoContent)
 }
 
-// bearerToken 解析 Authorization: Bearer <token>。
-func bearerToken(header string) string {
-	const prefix = "Bearer "
-	if strings.HasPrefix(header, prefix) {
-		return strings.TrimSpace(header[len(prefix):])
+// sessionTokenForWrite 取出凭证，并对使用 Cookie 的写操作执行 CSRF 校验；校验失败时已写出 403。
+func sessionTokenForWrite(c *gin.Context) (string, bool) {
+	token, fromCookie := middleware.RequestToken(c)
+	if !middleware.CSRFSafe(c, fromCookie) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "缺少请求来源校验头"})
+		return "", false
 	}
-	return ""
+	return token, true
 }
 
 // respondTooManyAttempts 把登录防护错误转换为 429，并给出 Retry-After。

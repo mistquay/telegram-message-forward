@@ -45,7 +45,7 @@ import {
 } from 'naive-ui'
 import App from './App.vue'
 import { router } from './router'
-import { setUnauthorizedHandler } from './api/client'
+import { clearLegacyToken, setUnauthorizedHandler } from './api/client'
 import { useAuthStore } from './stores/auth'
 import './theme/clay.css'
 
@@ -99,6 +99,8 @@ const naive = createNaiveUI({
 app.use(pinia)
 app.use(router)
 app.use(naive)
+
+clearLegacyToken()
 
 setUnauthorizedHandler(() => {
   const auth = useAuthStore(pinia)

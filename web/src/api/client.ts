@@ -65,7 +65,10 @@ import type {
   PreviewMessage,
 } from '@/types'
 
-const TOKEN_KEY = 'tmf_api_token'
+// 旧版本把会话 token 存在 localStorage；现在改为 HttpOnly Cookie，启动时清理遗留值。
+const LEGACY_TOKEN_KEY = 'tmf_api_token'
+// 使用会话 Cookie 发起写操作时必须携带的请求头（CSRF 防护），与后端 middleware.CSRFHeader 一致。
+const CSRF_HEADER = 'X-TMF-Request'
 
 type UnauthorizedHandler = () => void | Promise<void>
 
@@ -75,15 +78,12 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler
 }
 
-export function getToken(): string {
-  return localStorage.getItem(TOKEN_KEY) ?? ''
-}
-
-export function setToken(token: string): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token)
-  } else {
-    localStorage.removeItem(TOKEN_KEY)
+/** 清理旧版本遗留在 localStorage 中的会话 token。 */
+export function clearLegacyToken(): void {
+  try {
+    localStorage.removeItem(LEGACY_TOKEN_KEY)
+  } catch {
+    // 存储不可用时忽略。
   }
 }
 
@@ -92,15 +92,13 @@ const http: AxiosInstance = axios.create({
   timeout: 60000,
 })
 
+// 会话凭证由浏览器以 HttpOnly Cookie 自动携带；这里只附加 CSRF 校验头。
 http.interceptors.request.use((config) => {
-  const token = getToken()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
+  config.headers[CSRF_HEADER] = '1'
   return config
 })
 
-// 会话失效（401）时清理本地凭证；跳转由应用入口注入，避免 API 层依赖 router。
+// 会话失效（401）时通知应用清理状态；跳转由应用入口注入，避免 API 层依赖 router。
 http.interceptors.response.use(
   (resp) => resp,
   (error) => {
@@ -113,22 +111,18 @@ http.interceptors.response.use(
 
 function handleUnauthorized(url: string, status: number | undefined): void {
   if (status === 401 && !url.startsWith('/auth/') && !url.startsWith('/api/v1/auth/')) {
-    setToken('')
     void unauthorizedHandler?.()
   }
 }
 
 /**
  * authFetch 用于 axios 不适合的场景（流式响应、大文件下载）：
- * 自动携带凭证，401 时与 axios 拦截器一致地清理会话，非 2xx 时抛出后端给出的错误信息。
+ * 同源请求自动携带会话 Cookie，401 时与 axios 拦截器一致地清理会话，非 2xx 时抛出后端给出的错误信息。
  */
 export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
-  const token = getToken()
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`)
-  }
-  const resp = await fetch(url, { ...init, headers })
+  headers.set(CSRF_HEADER, '1')
+  const resp = await fetch(url, { ...init, headers, credentials: 'same-origin' })
   if (!resp.ok) {
     handleUnauthorized(url, resp.status)
     const text = await resp.text()

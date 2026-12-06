@@ -108,8 +108,7 @@ const showChecklist = computed(() => {
 })
 
 async function load() {
-  if (!auth.hasToken) {
-    message.warning('请先在「设置」中配置 API Token')
+  if (!auth.canEnter) {
     return
   }
   loading.value = true

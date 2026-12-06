@@ -1,12 +1,11 @@
 import { defineStore } from 'pinia'
-import { authApi, getToken, setToken } from '@/api/client'
+import { authApi, clearLegacyToken } from '@/api/client'
 
 // AuthMode 表示当前后端鉴权模式。
 type AuthMode = 'unknown' | 'enabled' | 'disabled'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    token: getToken(),
     mode: 'unknown' as AuthMode,
     authenticated: false,
     username: '',
@@ -15,20 +14,15 @@ export const useAuthStore = defineStore('auth', {
     initialized: false,
   }),
   getters: {
-    hasToken: (state) => state.token.length > 0,
     // 开发免鉴权模式。
     devNoAuth: (state) => state.mode === 'disabled',
     // 是否已具备进入后台的条件。
     canEnter: (state) => state.mode === 'disabled' || state.authenticated,
   },
   actions: {
-    // 保存访问凭证到本地。
-    saveToken(token: string) {
-      this.token = token
-      setToken(token)
-    },
+    // 会话凭证保存在 HttpOnly Cookie 中，前端只维护登录状态。
     clearSession() {
-      this.saveToken('')
+      clearLegacyToken()
       this.authenticated = false
       this.username = ''
       this.credentialType = ''
@@ -50,16 +44,14 @@ export const useAuthStore = defineStore('auth', {
         await this.fetchMe()
       }
     },
-    // 校验并登录，成功后保存凭证并刷新身份。
+    // 校验并登录：会话由后端写入 HttpOnly Cookie，随后刷新身份。
     async login(username: string, password: string) {
-      const res = await authApi.login(username, password)
-      this.saveToken(res.token)
+      await authApi.login(username, password)
       await this.fetchMe()
     },
-    // 创建首个管理员，成功后保存会话 token 并刷新身份。
+    // 创建首个管理员：会话由后端写入 HttpOnly Cookie，随后刷新身份。
     async bootstrap(username: string, password: string, setupCode: string) {
       const created = await authApi.bootstrapAdmin(username, password, setupCode)
-      this.saveToken(created.token)
       await this.fetchMe()
       return created
     },
