@@ -55,6 +55,7 @@ func NewRouter(deps Deps) *gin.Engine {
 		_ = r.SetTrustedProxies(nil)
 	}
 	r.Use(middleware.RequestID())
+	r.Use(middleware.SecurityHeaders())
 	r.Use(middleware.Recovery(deps.Logger))
 
 	health := deps.Health
