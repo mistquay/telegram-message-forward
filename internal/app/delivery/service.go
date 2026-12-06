@@ -53,6 +53,11 @@ type attemptRepository interface {
 	ListAttempts(ctx context.Context, taskID int64) ([]*domaindelivery.Attempt, error)
 }
 
+// attemptBatchRepository 一次查询多条任务的投递尝试，避免列表逐条查询。
+type attemptBatchRepository interface {
+	ListAttemptsByTaskIDs(ctx context.Context, taskIDs []int64) (map[int64][]*domaindelivery.Attempt, error)
+}
+
 type bulkRequeueRepository interface {
 	RequeueByStatus(ctx context.Context, status domaindelivery.Status) (int64, error)
 }
@@ -107,15 +112,60 @@ func (s *Service) ListViewsByQuery(ctx context.Context, q domaindelivery.Query) 
 	if err != nil {
 		return nil, err
 	}
+	lk := newViewLookups()
+	if repo, ok := s.tasks.(attemptBatchRepository); ok && len(tasks) > 0 {
+		ids := make([]int64, 0, len(tasks))
+		for _, task := range tasks {
+			ids = append(ids, task.ID)
+		}
+		attempts, err := repo.ListAttemptsByTaskIDs(ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("查询投递尝试失败: %w", err)
+		}
+		lk.attempts = attempts
+	}
 	views := make([]*View, 0, len(tasks))
 	for _, task := range tasks {
-		view, err := s.enrich(ctx, task)
+		view, err := s.enrich(ctx, task, lk)
 		if err != nil {
 			return nil, err
 		}
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// viewLookups 缓存一次列表请求内的关联数据：同一页的任务大多指向少数几个来源、渠道和 Flow，
+// 逐条查询会产生大量数据库往返。
+type viewLookups struct {
+	// attempts 非 nil 表示已批量取出（没有尝试记录的任务不在 map 中）。
+	attempts  map[int64][]*domaindelivery.Attempt
+	sources   map[int64]*domainsource.Source
+	sinks     map[int64]*domainsink.Sink
+	flows     map[int64]*domainflow.Flow
+	templates map[int64]*domaintemplate.Template
+}
+
+func newViewLookups() *viewLookups {
+	return &viewLookups{
+		sources:   map[int64]*domainsource.Source{},
+		sinks:     map[int64]*domainsink.Sink{},
+		flows:     map[int64]*domainflow.Flow{},
+		templates: map[int64]*domaintemplate.Template{},
+	}
+}
+
+// cached 先查缓存，未命中时调用 load 并缓存结果（包括 nil，例如已删除的 Flow）。
+func cached[T any](m map[int64]*T, id int64, load func() (*T, error)) (*T, error) {
+	if v, ok := m[id]; ok {
+		return v, nil
+	}
+	v, err := load()
+	if err != nil {
+		return nil, err
+	}
+	m[id] = v
+	return v, nil
 }
 
 // Get 查询单个投递任务。
@@ -129,12 +179,14 @@ func (s *Service) GetView(ctx context.Context, id int64) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.enrich(ctx, task)
+	return s.enrich(ctx, task, newViewLookups())
 }
 
-func (s *Service) enrich(ctx context.Context, task *domaindelivery.Task) (*View, error) {
+func (s *Service) enrich(ctx context.Context, task *domaindelivery.Task, lk *viewLookups) (*View, error) {
 	view := &View{Task: task}
-	if repo, ok := s.tasks.(attemptRepository); ok {
+	if lk.attempts != nil {
+		view.Attempts = lk.attempts[task.ID]
+	} else if repo, ok := s.tasks.(attemptRepository); ok {
 		attempts, err := repo.ListAttempts(ctx, task.ID)
 		if err != nil {
 			return nil, fmt.Errorf("查询投递尝试失败 task_id=%d: %w", task.ID, err)
@@ -153,7 +205,9 @@ func (s *Service) enrich(ctx context.Context, task *domaindelivery.Task) (*View,
 	}
 
 	if view.Message != nil && view.Message.SourceID > 0 && s.sources != nil {
-		src, err := s.sources.GetByID(ctx, view.Message.SourceID)
+		src, err := cached(lk.sources, view.Message.SourceID, func() (*domainsource.Source, error) {
+			return s.sources.GetByID(ctx, view.Message.SourceID)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("查询投递来源失败 source_id=%d: %w", view.Message.SourceID, err)
 		}
@@ -161,7 +215,9 @@ func (s *Service) enrich(ctx context.Context, task *domaindelivery.Task) (*View,
 	}
 
 	if s.sinks != nil {
-		sink, err := s.sinks.GetByID(ctx, task.SinkID)
+		sink, err := cached(lk.sinks, task.SinkID, func() (*domainsink.Sink, error) {
+			return s.sinks.GetByID(ctx, task.SinkID)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("查询投递目标渠道失败 sink_id=%d: %w", task.SinkID, err)
 		}
@@ -169,19 +225,24 @@ func (s *Service) enrich(ctx context.Context, task *domaindelivery.Task) (*View,
 	}
 
 	if task.OriginType == "flow" && task.OriginID > 0 && s.flows != nil {
-		flow, err := s.flows.GetByID(ctx, task.OriginID)
-		switch {
-		case err == nil:
-			view.Flow = flow
-		case errors.Is(err, domainflow.ErrNotFound):
-			// Flow 可被删除而历史任务保留，名字缺失不阻塞投递记录展示。
-		default:
+		flow, err := cached(lk.flows, task.OriginID, func() (*domainflow.Flow, error) {
+			flow, err := s.flows.GetByID(ctx, task.OriginID)
+			if errors.Is(err, domainflow.ErrNotFound) {
+				// Flow 可被删除而历史任务保留，名字缺失不阻塞投递记录展示。
+				return nil, nil
+			}
+			return flow, err
+		})
+		if err != nil {
 			return nil, fmt.Errorf("查询投递 Flow 失败 flow_id=%d: %w", task.OriginID, err)
 		}
+		view.Flow = flow
 	}
 
 	if task.TemplateID != nil && s.templates != nil {
-		tpl, err := s.templates.GetByID(ctx, *task.TemplateID)
+		tpl, err := cached(lk.templates, *task.TemplateID, func() (*domaintemplate.Template, error) {
+			return s.templates.GetByID(ctx, *task.TemplateID)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("查询投递模板失败 template_id=%d: %w", *task.TemplateID, err)
 		}

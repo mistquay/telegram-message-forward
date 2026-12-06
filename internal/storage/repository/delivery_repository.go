@@ -260,6 +260,26 @@ func (r *DeliveryRepository) ListAttempts(ctx context.Context, taskID int64) ([]
 	return out, nil
 }
 
+// ListAttemptsByTaskIDs 一次查询多条任务的投递尝试，按任务分组、组内按尝试序号排序。
+func (r *DeliveryRepository) ListAttemptsByTaskIDs(ctx context.Context, taskIDs []int64) (map[int64][]*domaindelivery.Attempt, error) {
+	out := make(map[int64][]*domaindelivery.Attempt, len(taskIDs))
+	if len(taskIDs) == 0 {
+		return out, nil
+	}
+	var ms []model.DeliveryAttempt
+	if err := r.db.WithContext(ctx).
+		Where("delivery_task_id IN ?", taskIDs).
+		Order("delivery_task_id ASC, attempt_no ASC, id ASC").
+		Find(&ms).Error; err != nil {
+		return nil, err
+	}
+	for i := range ms {
+		a := toAttemptDomain(&ms[i])
+		out[ms[i].DeliveryTaskID] = append(out[ms[i].DeliveryTaskID], a)
+	}
+	return out, nil
+}
+
 // GetByID 按 id 查询投递任务。
 func (r *DeliveryRepository) GetByID(ctx context.Context, id int64) (*domaindelivery.Task, error) {
 	var m model.DeliveryTask
