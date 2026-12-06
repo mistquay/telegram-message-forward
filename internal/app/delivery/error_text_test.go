@@ -50,3 +50,19 @@ func indexOf(s, sub string) int {
 	}
 	return -1
 }
+
+func TestHumanizeErrorWeComIPAndStatus401(t *testing.T) {
+	raw := "第 1/1 段发送失败: 企业微信返回错误 errcode=60020 errmsg=not allow to access from your ip, hint: [1796569884196734041409689], from ip: 161.33.206.182, more info"
+	got := HumanizeError(raw)
+	if !containsAll(got, "企业可信IP", "161.33.206.182") {
+		t.Fatalf("60020 应提示把 IP 加入企业可信IP: %q", got)
+	}
+	// hint 里的长串数字含有 401，不能误判为鉴权失败。
+	other := "企业微信返回错误 errcode=44004 errmsg=empty content, hint: [1794401832606550657088999]"
+	if got := HumanizeError(other); got != other {
+		t.Fatalf("长串数字中的 401 不应命中鉴权失败: %q", got)
+	}
+	if got := HumanizeError("HTTP 401 Unauthorized"); !containsAll(got, "鉴权失败") {
+		t.Fatalf("独立的 401 应提示鉴权失败: %q", got)
+	}
+}

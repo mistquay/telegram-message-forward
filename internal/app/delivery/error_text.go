@@ -1,7 +1,15 @@
 package delivery
 
 import (
+	"regexp"
 	"strings"
+)
+
+var (
+	// status401 只匹配独立的 401，避免误判错误里恰好包含 401 的长串数字（如企业微信的 hint）。
+	status401 = regexp.MustCompile(`401`)
+	// wecomFromIP 提取企业微信报错里的请求来源 IP。
+	wecomFromIP = regexp.MustCompile(`from ip: ([0-9a-fA-F.:]+)`)
 )
 
 // HumanizeError 把投递 last_error / attempt error 转为更易读的中文说明。
@@ -14,6 +22,12 @@ func HumanizeError(raw string) string {
 	lower := strings.ToLower(raw)
 
 	switch {
+	case strings.Contains(raw, "errcode=60020") || strings.Contains(lower, "not allow to access from your ip"):
+		ip := "本服务器的出口 IP"
+		if m := wecomFromIP.FindStringSubmatch(raw); m != nil {
+			ip = m[1]
+		}
+		return "企业微信拒绝了来自 " + ip + " 的请求：该 IP 不在应用的「企业可信IP」中。请在企业微信管理后台 → 应用管理 → 该应用 → 企业可信IP 中加入 " + ip + "，再重试。原始：" + raw
 	case strings.Contains(lower, "sink is disabled") || strings.Contains(raw, "渠道已禁用") || strings.Contains(raw, "Sink 已禁用"):
 		return "目标渠道已禁用，任务已取消。请启用渠道后重试。"
 	case strings.Contains(raw, "公网") && (strings.Contains(raw, "URL") || strings.Contains(raw, "url")):
@@ -26,7 +40,7 @@ func HumanizeError(raw string) string {
 		return "下游请求超时，可稍后重试。原始：" + raw
 	case strings.Contains(lower, "connection refused") || strings.Contains(lower, "no such host"):
 		return "无法连接下游服务，请检查地址与网络。原始：" + raw
-	case strings.Contains(lower, "unauthorized") || strings.Contains(raw, "401") || strings.Contains(lower, "invalid token"):
+	case strings.Contains(lower, "unauthorized") || status401.MatchString(raw) || strings.Contains(lower, "invalid token"):
 		return "下游鉴权失败，请检查渠道密钥/Token。原始：" + raw
 	case strings.Contains(raw, "配置") && (strings.Contains(raw, "缺少") || strings.Contains(raw, "无效")):
 		return "渠道配置不完整或无效：" + raw
