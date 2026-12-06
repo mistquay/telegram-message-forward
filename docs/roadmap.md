@@ -71,7 +71,7 @@
 
 - [x] 新增 SQL 与历史集成测试已在 CI 的 PostgreSQL 服务上运行通过（首次运行发现并修复了一处空队列查询问题）。
 - [x] Dockerfile 预建数据目录的多架构镜像已由 CI 构建并发布。
-- [~] 前端改动只做了构建、单测与产物静态检查，未在浏览器中逐页回归（见第 3 节）。
+- [~] 前端改动做了构建、单测、产物静态检查与浏览器冒烟（见第 3 节），尚未连真实后端逐页回归。
 
 ---
 
@@ -84,20 +84,24 @@
 - [x] 浏览器会话改为 HttpOnly + SameSite=Strict Cookie，写操作需携带 `X-TMF-Request` 头防 CSRF；管理后台统一设置 CSP、`X-Frame-Options` 等安全头。
 - [x] FlowPage 拆分（`useFlowDraft`、`useFlowRuleToggle`、`utils/flowLabels`），运行时间格式化去重。
 - [x] Naive UI 改为按需自动引入，首屏预加载 JS 由约 1.2 MB 降到约 0.58 MB，不再有超过 600 KB 的 chunk。
+- [x] 账号监听自动重启区分授权失效（标记「需重新登录」、不重启），重启后需连续运行 10 分钟才重置退避；补处理跳过已停用来源，界面标注「补处理判断」。
 
 **升级注意**：浏览器会话改为 Cookie 后，升级后需要重新登录一次；脚本调用管理 API 请使用 API Token。
 
-**需要在浏览器中回归的点**（本机无法启动带数据库的完整服务）：登录、退出、改密后跳转；Flow 编排页的新建/选择/模板创建、连线增删、拖动位置、未保存修改提示与开关切换；各页面 Naive UI 组件显示是否正常；浏览器控制台是否有 CSP 拦截报错。
+**浏览器冒烟（已做）**：在启用同等 CSP 的构建产物上、用模拟接口数据验证了登录页、整体布局与侧栏、Flow 编排页概览，以及新建 Flow 的草稿骨架、连线计数、新增节点后「保存」变为可用；控制台无报错、无 CSP 拦截。
+
+**仍需连真实后端回归的点**（本机无法启动带数据库的完整服务）：登录、退出、改密后跳转；Flow 编排页的新建/选择/模板创建、连线增删、拖动位置、未保存修改提示与开关切换；各页面 Naive UI 组件显示是否正常；浏览器控制台是否有 CSP 拦截报错。
 
 ---
 
 ## 4. 下一步候选（按推荐顺序）
 
 1. **浏览器回归与真实环境验收**：上面列出的前端回归点；真实渠道、真实 AI 供应商、Telegram 断线追平与历史补拉（见 `docs/archive/roadmap-chat-archive.md` 第 13 节验证清单）。
-2. **前端主版本升级**（由 dependabot 提出）：Vite 8、Pinia 4、vue-router 5、TypeScript 7，需逐个评估破坏性变更。
-3. **镜像版本标签**：发布 `latest` / 语义化版本别名，compose 默认固定版本而非 `nightly`。
-4. **新能力**：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
-5. **前端规范工具**：eslint/prettier（会产生大面积格式改动，宜单独一轮）。
+2. **GitHub Actions 主版本升级**：dependabot 已开 PR（setup-go、setup-node、buildx、build-push、download-artifact），因基于旧 master 被漏洞扫描拦下，需 rebase 后合并，并同步把 upload-artifact、checkout、login-action 升到对应主版本。
+3. **前端主版本升级**（由 dependabot 提出）：Vite 8、@vitejs/plugin-vue 6、Pinia 4、vue-router 5、TypeScript 7，需逐个评估破坏性变更。
+4. **镜像版本标签**：发布 `latest` / 语义化版本别名，compose 默认固定版本而非 `nightly`。
+5. **新能力**：Telegram 音视频下载与企业微信 voice/video、飞书应用消息、Flow 有状态节点（去重、汇聚）。
+6. **前端规范工具**：eslint/prettier（会产生大面积格式改动，宜单独一轮）。
 
 ---
 
