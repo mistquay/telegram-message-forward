@@ -1,27 +1,20 @@
 services:
-  config-init:
-    image: ghcr.io/mistquay/telegram-message-forward:nightly
-    pull_policy: always
-    command: ["-init-config", "/app/configs/config.yaml"]
-    volumes:
-      - ./configs:/app/configs
-    restart: "no"
-
   app:
     image: ghcr.io/mistquay/telegram-message-forward:nightly
     pull_policy: always
     restart: unless-stopped
-    depends_on:
-      config-init:
-        condition: service_completed_successfully
     # 关闭时给投递任务留出收尾时间（worker 最多再运行 8 秒，随后放回队列）。
     stop_grace_period: 20s
     ports:
-      - "${TMF_HTTP_PORT:-8080}:8080"
+      # 唯一需要改的地方：左侧是对外端口。
+      - "8080:8080"
     volumes:
-      - ./configs:/app/configs:ro
-      # 本地媒体存储。命名卷继承镜像内目录的属主（非 root 用户 65532），无需手动授权。
+      # 安装向导生成的配置文件（data/config.yaml，含加密密钥）与媒体文件都在这个卷里，请定期备份。
+      # 命名卷继承镜像内目录的属主（非 root 用户 65532），无需手动授权。
       - tmf-data:/app/data
+    # 可选：用环境变量指定数据库，安装向导会识别并跳过填写。
+    # environment:
+    #   TMF_DATABASE_DSN: "postgres://user:pass@host:5432/db?sslmode=require"
 
 volumes:
   tmf-data:

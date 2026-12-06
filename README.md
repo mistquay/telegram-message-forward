@@ -28,47 +28,40 @@
 
 ### Docker Compose（推荐）
 
-需要一个可用的 PostgreSQL（自建或托管均可）。
+零配置启动：只需一个 PostgreSQL（自建或 Supabase 等托管均可），其余都在网页上完成。
 
 ```yaml
 services:
-  config-init:
-    image: ghcr.io/mistquay/telegram-message-forward:nightly
-    command: ["-init-config", "/app/configs/config.yaml"]
-    volumes:
-      - ./configs:/app/configs
-    restart: "no"
-
   app:
     image: ghcr.io/mistquay/telegram-message-forward:nightly
+    pull_policy: always
     restart: unless-stopped
-    depends_on:
-      config-init:
-        condition: service_completed_successfully
-    ports:
-      - "8080:8080"
     stop_grace_period: 20s
+    ports:
+      - "8080:8080"           # 唯一需要改的地方：左侧是对外端口
     volumes:
-      - ./configs:/app/configs:ro
-      - tmf-data:/app/data      # 媒体文件持久化（命名卷）
+      - tmf-data:/app/data    # 配置文件（安装向导生成）与媒体文件
 
 volumes:
   tmf-data:
 ```
 
-镜像以非 root 用户（UID 65532）运行。命名卷会自动继承镜像内目录的权限；如果改用宿主机目录挂载（例如沿用之前的 `./data:/app/data`），Linux 上需要先让该用户可写：
+镜像同时提供 `linux/amd64` 与 `linux/arm64`，ARM 服务器（如 Oracle Ampere）可直接使用。
 
 ```bash
-mkdir -p configs data && sudo chown -R 65532:65532 configs data
+docker compose up -d
+docker compose logs app | grep setup_code   # 找到「首次初始化码」
 ```
 
-```bash
-docker compose up -d          # 首次启动 config-init 会生成 ./configs/config.yaml 并退出
-vim configs/config.yaml       # 填写 database.dsn（encryption_key 已自动生成，之后不要再改）
-docker compose up -d          # 再次启动即可
-```
+打开 `http://服务器:8080`，安装向导分两步：
 
-访问 `http://localhost:8080`。
+1. **连接数据库**：输入初始化码和 PostgreSQL 连接串，点「测试连接并保存」。服务会自动生成加密密钥，把配置写入数据卷里的 `/app/data/config.yaml`，然后切换到正式服务（自动建表）。
+   - 如果用环境变量 `TMF_DATABASE_DSN` 指定了数据库（环境变量优先于配置文件），向导会识别并跳过填写。
+   - 连接的是**已有数据**的数据库（迁移服务器）时，必须勾选「迁移已有数据库」并填写原来的 `encryption_key`，向导会抽样解密校验，不匹配会拒绝保存。
+2. **创建管理员**：用户名默认随机生成，可以点「换一个」或改成自己的；密码至少 16 个字符。之后可在 **设置 → 账户安全** 随时修改用户名和密码。
+
+> ⚠️ 配置文件里的 `encryption_key` 用于加密 Telegram session 与渠道密钥，丢失后已保存的敏感数据无法解密。请备份：
+> `docker compose cp app:/app/data/config.yaml ./config.backup.yaml`
 
 更新版本时先停止旧实例，再启动新实例，避免 Telegram session 被并行使用：
 
@@ -78,7 +71,9 @@ docker compose stop app
 docker compose up -d app
 ```
 
-同一 PostgreSQL 数据库只允许一个服务实例运行；新版本会通过数据库运行时锁拒绝重复实例。
+同一 PostgreSQL 数据库只允许一个服务实例运行：另一个实例仍在使用时，新实例会显示「启动失败，正在自动重试」，旧实例停止后自动接管。
+
+**从旧版（带 `config-init` 服务）升级**：旧的 `./configs/config.yaml` 仍然有效（优先于数据卷中的配置）。可以保留 `./configs:/app/configs:ro` 挂载并删除 `config-init` 服务；或把文件放进数据卷后去掉该挂载。
 
 ### 源码运行
 
@@ -100,7 +95,7 @@ go run ./cmd/server
 
 ## 首次使用流程
 
-1. 打开管理后台，首次访问引导创建管理员账号：需要输入服务启动日志中的「首次初始化码」（`docker compose logs app` 中查找 `setup_code`），也可以通过 `TMF_SECURITY_SETUP_CODE` 预先指定。初始化码只在尚无管理员时有效，管理员密码至少 16 个字符
+1. 打开管理后台，按安装向导连接数据库并创建管理员账号：需要输入服务启动日志中的「首次初始化码」（`docker compose logs app` 中查找 `setup_code`），也可以通过 `TMF_SECURITY_SETUP_CODE` 预先指定。初始化码只在尚无管理员时有效，管理员用户名默认随机生成（可自定义），密码至少 16 个字符
 2. **Telegram 配置** 页录入 App ID / App Hash（从 [my.telegram.org](https://my.telegram.org) 申请），如需代理一并配置
 3. **账号** 页添加 Telegram 账号，页面上完成验证码或扫码登录
 4. **监听源** 页添加要监听的频道/群组（或 RSS、Webhook 源）
@@ -113,7 +108,7 @@ go run ./cmd/server
 
 ## 配置说明
 
-配置文件只承担「连上数据库之前」的引导配置，其余配置尽量放在管理后台页面（页面保存的设置存数据库、优先于配置文件、保存后热生效）：
+Docker 部署时配置文件由安装向导生成，一般无需手动编辑。配置文件按 `configs/config.yaml` → `config.yaml` → `data/config.yaml` 的顺序查找（也可用 `-config` 指定），只承担「连上数据库之前」的引导配置，其余配置尽量放在管理后台页面（页面保存的设置存数据库、优先于配置文件、保存后热生效）：
 
 ```yaml
 server:
@@ -126,7 +121,7 @@ database:
   auto_migrate: true
 
 security:
-  encryption_key: "由 -init-config 自动生成的 32 字节密钥"   # 存入账号 session/密钥后不可更改
+  encryption_key: "安装向导或 -init-config 自动生成的 32 字节密钥"   # 存入账号 session/密钥后不可更改
   auth_enabled: true
 
 dispatch:
@@ -135,7 +130,7 @@ dispatch:
 # media 段仅作为「设置」页未保存时的默认值，可整段省略
 ```
 
-所有配置项都可用环境变量覆盖，前缀 `TMF_`，嵌套用下划线：如 `TMF_DATABASE_DSN`、`TMF_SECURITY_ENCRYPTION_KEY`。
+所有配置项都可用环境变量覆盖（优先于配置文件），前缀 `TMF_`，嵌套用下划线：如 `TMF_DATABASE_DSN`、`TMF_SECURITY_ENCRYPTION_KEY`。两者都由环境变量提供时无需任何配置文件。
 
 > ⚠️ `security.encryption_key` 用于加密 Telegram session 和各渠道密钥，丢失或更改后已保存的敏感数据将无法解密。
 
