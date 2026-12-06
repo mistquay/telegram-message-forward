@@ -204,9 +204,9 @@ func mediaDownloadLocation(msg *tg.Message) (tg.InputFileLocationClass, string) 
 			return nil, ""
 		}
 		if isImageMIME(doc.MimeType) {
-			return doc.AsInputDocumentFileLocation(), "image"
+			return doc.AsInputDocumentFileLocation(""), "image"
 		}
-		return doc.AsInputDocumentFileLocation(), "file"
+		return doc.AsInputDocumentFileLocation(""), "file"
 	default:
 		return nil, ""
 	}

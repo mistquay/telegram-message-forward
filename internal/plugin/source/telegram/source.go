@@ -272,7 +272,11 @@ func (p *Plugin) emitCachedPeers(ctx context.Context, accountID int64, emit plug
 func (p *Plugin) emitDialogPeers(ctx context.Context, accountID int64, dialogs []tg.DialogClass, chats []tg.ChatClass, users []tg.UserClass, seen map[string]struct{}, emit pluginsource.SyncPeerHandler) (int, error) {
 	cachePeers := make([]*domainpeer.Peer, 0, len(dialogs))
 	for _, d := range dialogs {
-		switch peer := d.GetPeer().(type) {
+		dialogPeer, _, ok := dialogPeerAndTop(d)
+		if !ok {
+			continue
+		}
+		switch peer := dialogPeer.(type) {
 		case *tg.PeerChannel:
 			ch := findChannel(chats, peer.ChannelID)
 			if ch == nil || !markSeen(seen, domainpeer.TypeChannel, ch.ID) {
@@ -490,14 +494,25 @@ func chatFlags(ch *tg.Chat) []string {
 	return flags
 }
 
+// dialogPeerAndTop 返回会话的 peer 与顶部消息 ID。社区等不对应单个 peer 的会话类型返回 false。
+func dialogPeerAndTop(d tg.DialogClass) (tg.PeerClass, int, bool) {
+	switch v := d.(type) {
+	case *tg.Dialog:
+		return v.GetPeer(), v.GetTopMessage(), true
+	case *tg.DialogFolder:
+		return v.GetPeer(), v.GetTopMessage(), true
+	default:
+		return nil, 0, false
+	}
+}
+
 func nextDialogOffset(dialogs []tg.DialogClass, messages []tg.MessageClass, chats []tg.ChatClass, users []tg.UserClass) (tg.InputPeerClass, int, int) {
 	for i := len(dialogs) - 1; i >= 0; i-- {
-		d := dialogs[i]
-		topID := d.GetTopMessage()
-		if topID == 0 {
+		dialogPeer, topID, ok := dialogPeerAndTop(dialogs[i])
+		if !ok || topID == 0 {
 			continue
 		}
-		input := inputPeerFromPeer(d.GetPeer(), chats, users)
+		input := inputPeerFromPeer(dialogPeer, chats, users)
 		if input == nil {
 			continue
 		}
