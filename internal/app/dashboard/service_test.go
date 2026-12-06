@@ -12,9 +12,9 @@ import (
 )
 
 type fakeDeliveryStats struct {
-	status                 map[string]int64
+	status                        map[string]int64
 	pending, processing, retrying int64
-	sinks, flows, sources  []FailureBucket
+	sinks, flows, sources         []FailureBucket
 }
 
 func (f *fakeDeliveryStats) CountByStatusSince(context.Context, *time.Time) (map[string]int64, error) {
@@ -110,13 +110,13 @@ func TestSummaryAggregatesWindowAndSetup(t *testing.T) {
 
 func TestSummaryDefaultSinceHours(t *testing.T) {
 	svc := NewService(Deps{
-		Deliveries: &fakeDeliveryStats{status: map[string]int64{}},
-		Accounts:   &fakeAccounts{},
-		Sources:    &fakeSources{},
-		Sinks:      &fakeSinks{},
-		Flows:      &fakeFlows{},
+		Deliveries:   &fakeDeliveryStats{status: map[string]int64{}},
+		Accounts:     &fakeAccounts{},
+		Sources:      &fakeSources{},
+		Sinks:        &fakeSinks{},
+		Flows:        &fakeFlows{},
 		TelegramApps: &fakeApps{},
-		MediaURL:   func(context.Context) (bool, error) { return false, nil },
+		MediaURL:     func(context.Context) (bool, error) { return false, nil },
 	})
 	sum, err := svc.Summary(context.Background(), 0)
 	if err != nil {

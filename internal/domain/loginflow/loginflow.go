@@ -62,12 +62,12 @@ type Flow struct {
 	// QRTokenExpiresAt 是 QR token 的短过期时间，与 token 一并加密存储。
 	QRTokenExpiresAt time.Time
 	// QRURL 是由 QRToken 派生的 tg://login URL；仅在响应中即时构造，不落库、不持久化。
-	QRURL     string
-	DCID      int
-	ExpiresAt time.Time
-	LastError string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	QRURL       string
+	DCID        int
+	ExpiresAt   time.Time
+	LastError   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 	CompletedAt *time.Time
 }
 

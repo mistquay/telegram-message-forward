@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	appauth "telegram-message-forward/internal/app/auth"
 	apptoken "telegram-message-forward/internal/app/apitoken"
+	appauth "telegram-message-forward/internal/app/auth"
 )
 
 // 首次初始化必须提供正确的初始化码，且初始密码遵循与改密一致的强度要求。

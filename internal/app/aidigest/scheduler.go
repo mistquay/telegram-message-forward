@@ -10,8 +10,8 @@ import (
 )
 
 type Scheduler struct {
-	svc             *Service
-	log             *slog.Logger
+	svc *Service
+	log *slog.Logger
 	// retentionDays 返回 AI run 保留天数；nil 或返回值 <=0 时使用默认 30（0 表示不清理需显式通过 GetRetention 返回 0）。
 	retentionDays   func(ctx context.Context) int
 	maintenanceMu   sync.Mutex

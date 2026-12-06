@@ -5,10 +5,10 @@ import "time"
 
 // Config 是服务的全部配置。
 type Config struct {
-	Server     ServerConfig     `mapstructure:"server"`
-	Log        LogConfig        `mapstructure:"log"`
-	Database   DatabaseConfig   `mapstructure:"database"`
-	Security   SecurityConfig   `mapstructure:"security"`
+	Server   ServerConfig   `mapstructure:"server"`
+	Log      LogConfig      `mapstructure:"log"`
+	Database DatabaseConfig `mapstructure:"database"`
+	Security SecurityConfig `mapstructure:"security"`
 	Dispatch DispatchConfig `mapstructure:"dispatch"`
 	Media    MediaConfig    `mapstructure:"media"`
 	// FlowEngine 已废弃：运行时始终走 Flow 引擎，字段仅兼容旧配置文件中的 flow_engine 段。

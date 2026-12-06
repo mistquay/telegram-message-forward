@@ -124,18 +124,18 @@ func (p *Plugin) recordReceived(sourceID int64) {
 }
 
 type incomingPayload struct {
-	MessageID      any                   `json:"message_id"`
-	Text           string                `json:"text"`
-	Format         string                `json:"format"`
-	SenderID       int64                 `json:"sender_id"`
-	SenderName     string                `json:"sender_name"`
-	Sender         string                `json:"sender"`
-	Timestamp      string                `json:"timestamp"`
-	OriginalURL    string                `json:"original_url"`
-	Links          []domainmessage.Link  `json:"links"`
-	Media          []incomingMedia       `json:"media"`
-	MessageType    string                `json:"message_type"`
-	SenderPeerType string                `json:"sender_peer_type"`
+	MessageID      any                  `json:"message_id"`
+	Text           string               `json:"text"`
+	Format         string               `json:"format"`
+	SenderID       int64                `json:"sender_id"`
+	SenderName     string               `json:"sender_name"`
+	Sender         string               `json:"sender"`
+	Timestamp      string               `json:"timestamp"`
+	OriginalURL    string               `json:"original_url"`
+	Links          []domainmessage.Link `json:"links"`
+	Media          []incomingMedia      `json:"media"`
+	MessageType    string               `json:"message_type"`
+	SenderPeerType string               `json:"sender_peer_type"`
 }
 
 // incomingMedia 是外部请求可提交的媒体描述。

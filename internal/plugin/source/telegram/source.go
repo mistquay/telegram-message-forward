@@ -46,9 +46,9 @@ type Deps struct {
 // Telegram 客户端本质是「每账号一个」；插件内部按 account 维护 runner，
 // 多个 source 只注册为同一个 runner 的订阅，避免重复启动 Telegram client。
 type Plugin struct {
-	deps         Deps
-	mu           sync.Mutex
-	runners      map[int64]*accountRunner // account_id -> runner
+	deps    Deps
+	mu      sync.Mutex
+	runners map[int64]*accountRunner // account_id -> runner
 	// exited 保存异常退出的账号 runner 状态，供界面展示原因，直到该账号重新启动或被停止。
 	exited       map[int64]pluginsource.RunnerStatus
 	editDebounce time.Duration
