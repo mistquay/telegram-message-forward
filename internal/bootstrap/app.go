@@ -640,6 +640,13 @@ func (a *App) Run(parent context.Context) error {
 		a.log.Error("启动监听源失败", "err", err)
 	}
 
+	// 异常退出的账号监听按退避自动重启。
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.srcManager.Supervise(ctx)
+	}()
+
 	// 按保留期定时清理本地媒体缓存（保留期在设置里动态调整）。
 	wg.Add(1)
 	go func() {

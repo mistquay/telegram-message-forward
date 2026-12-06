@@ -22,6 +22,8 @@ type Manager struct {
 	plugins  map[string]pluginsource.Plugin
 	ingest   *appingest.Service
 	log      *slog.Logger
+	// restart 仅供测试替换自动重启动作。
+	restart func(context.Context, int64) error
 }
 
 // IngestHandler 返回标准消息 ingest 回调，供历史补拉等路径复用。
