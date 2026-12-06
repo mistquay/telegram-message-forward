@@ -97,7 +97,17 @@ func serveStaticFile(c *gin.Context, staticFS fs.FS, fileName string) {
 	if contentType == "" {
 		contentType = http.DetectContentType(data)
 	}
+	c.Header("Cache-Control", staticCacheControl(fileName))
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// staticCacheControl 返回静态文件的缓存策略：assets/ 下是 Vite 带内容哈希的文件，可长期缓存；
+// index.html 等入口文件每次协商，保证发版后浏览器立即拿到新的资源引用。
+func staticCacheControl(fileName string) string {
+	if strings.HasPrefix(fileName, "assets/") {
+		return "public, max-age=31536000, immutable"
+	}
+	return "no-cache"
 }
 
 func isBackendPath(reqPath string) bool {
