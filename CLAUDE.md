@@ -14,7 +14,7 @@
 ## 代码与架构边界
 
 - 按功能边界修改代码。
-- 新代码基于 Go 1.26。
+- 新代码基于 Go 1.26（go.mod 固定最新补丁版本，CI 与镜像据此构建）。
 - `gotd/td` 只放在 Telegram Source 适配层。
 - GORM 只收口在 storage/repository 层。
 - HTTP handler 不直接访问数据库。
