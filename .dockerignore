@@ -2,3 +2,4 @@
 !Dockerfile
 !dist/
 !dist/server
+!dist/data

@@ -47,9 +47,16 @@ services:
         condition: service_completed_successfully
     ports:
       - "8080:8080"
+    stop_grace_period: 20s
     volumes:
       - ./configs:/app/configs:ro
       - ./data:/app/data        # 媒体文件持久化
+```
+
+镜像以非 root 用户（UID 65532）运行。Linux 上使用目录挂载时，请先让该用户可写：
+
+```bash
+mkdir -p configs data && sudo chown -R 65532:65532 configs data
 ```
 
 ```bash

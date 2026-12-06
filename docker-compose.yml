@@ -14,7 +14,10 @@ services:
     depends_on:
       config-init:
         condition: service_completed_successfully
+    # 关闭时给投递任务留出收尾时间（worker 最多再运行 8 秒，随后放回队列）。
+    stop_grace_period: 20s
     ports:
       - "${TMF_HTTP_PORT:-8080}:8080"
     volumes:
       - ./configs:/app/configs:ro
+      - ./data:/app/data        # 本地媒体存储，容器重建后保留
