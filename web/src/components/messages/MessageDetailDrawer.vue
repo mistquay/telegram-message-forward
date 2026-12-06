@@ -2,6 +2,7 @@
 import type { MessageDetail } from '@/types'
 import MessageDeliverySummary from './MessageDeliverySummary.vue'
 import DecisionPanel from '@/components/filters/DecisionPanel.vue'
+import { decisionTriggerLabel } from '@/utils/decisionTrigger'
 import FlowMessageReplay from '@/components/flow/FlowMessageReplay.vue'
 
 defineProps<{ show: boolean; detail: MessageDetail | null; loading: boolean }>()
@@ -63,7 +64,7 @@ function mediaName(item: Record<string, unknown>, index: number): string {
             <h3>处理决策</h3>
             <NAlert v-if="!detail.decisions?.length" type="info" :show-icon="false">未记录历史决策；不能根据当前配置推断当时的过滤结果。</NAlert>
             <details v-for="record in detail.decisions ?? []" :key="record.id" class="decision-record" open>
-              <summary>revision {{ record.message_revision }} · {{ record.trigger === 'edit' ? '编辑补发判断' : '新消息判断' }} · {{ formatTime(record.created_at) }}</summary>
+              <summary>revision {{ record.message_revision }} · {{ decisionTriggerLabel(record.trigger) }} · {{ formatTime(record.created_at) }}</summary>
               <DecisionPanel :evaluation="record.evaluation" />
             </details>
             <FlowMessageReplay :message-id="detail.message.id" :source-id="detail.message.source_id" />

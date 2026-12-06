@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { decisionTriggerLabel } from '@/utils/decisionTrigger'
 import { NButton, NSpace, NText, useDialog, useMessage, type DataTableColumns } from 'naive-ui'
 import FilterEditorModal from '@/components/filters/FilterEditorModal.vue'
 import FilterTestPanel from '@/components/filters/FilterTestPanel.vue'
@@ -160,7 +161,7 @@ onMounted(async () => { await load(); const id = Number(route.query.filter_id); 
                 <NSelect v-model:value="recordStatus" :options="[{ label: '全部处理结果', value: '' }, { label: '已入队', value: 'enqueued' }, { label: '被过滤', value: 'blocked' }, { label: '异常', value: 'error' }, { label: '匹配但未入队', value: 'not_enqueued' }]" @update:value="recordPage = 1; recordsChanged()" />
                 <NText depth="3">这里是完整消息处理结果，不是单个过滤器状态；详细判断见节点。决策默认保留 30 天，可在“设置 → 消息与投递记录归档”调整。</NText>
                 <NEmpty v-if="!records.length" description="没有记录；旧消息不推断历史过滤结果" />
-                <details v-for="record in records" :key="record.id" class="record"><summary>消息 #{{ record.message_id }} · revision {{ record.message_revision }} · {{ record.trigger }} · {{ formatDateTime(record.created_at) }}</summary><RouterLink :to="{ name: 'messages', query: { message_id: String(record.message_id) } }">打开原消息及投递详情</RouterLink><DecisionPanel :evaluation="record.evaluation" /></details>
+                <details v-for="record in records" :key="record.id" class="record"><summary>消息 #{{ record.message_id }} · revision {{ record.message_revision }} · {{ decisionTriggerLabel(record.trigger) }} · {{ formatDateTime(record.created_at) }}</summary><RouterLink :to="{ name: 'messages', query: { message_id: String(record.message_id) } }">打开原消息及投递详情</RouterLink><DecisionPanel :evaluation="record.evaluation" /></details>
                 <NSpace><NButton :disabled="recordPage <= 1" @click="recordPage--; recordsChanged()">上一页</NButton><NText>{{ recordPage }} / {{ Math.max(1, Math.ceil(recordTotal / 30)) }}</NText><NButton :disabled="recordPage * 30 >= recordTotal" @click="recordPage++; recordsChanged()">下一页</NButton></NSpace>
               </NTabPane>
               <NTabPane name="history" tab="修改历史">

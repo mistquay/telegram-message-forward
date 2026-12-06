@@ -179,6 +179,7 @@ func (r *DecisionRepository) ReconcileCandidates(ctx context.Context, q decision
 	const query = `
 SELECT m.id
 FROM messages m
+JOIN sources s ON s.id = m.source_id AND s.enabled
 LEFT JOIN LATERAL (
     SELECT d.trigger, d.status, d.evaluation->>'reason' AS reason
     FROM message_decisions d

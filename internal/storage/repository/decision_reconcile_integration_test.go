@@ -56,6 +56,19 @@ func TestDecisionReconcileCandidates(t *testing.T) {
 	editFailed := newMessage(6)
 	record(editFailed, "edit", "error", "dispatch_rolled_back")
 
+	// 已停用来源的消息不补处理。
+	disabled := &domainsource.Source{Type: "webhook", PeerType: "webhook", PeerID: 2, Name: "disabled", Enabled: false}
+	if err := repository.NewSourceRepository(db).Create(ctx, disabled); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE sources SET enabled = false WHERE id = ?", disabled.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	disabledMsg := &domainmessage.NormalizedMessage{SourceID: disabled.ID, ExternalMessageID: 7, Text: "x", MessageType: "text", ReceivedAt: received}
+	if err := messages.Create(ctx, disabledMsg); err != nil {
+		t.Fatal(err)
+	}
+
 	ids, err := decisions.ReconcileCandidates(ctx, decision.ReconcileQuery{
 		ReceivedFrom: time.Now().Add(-12 * time.Hour),
 		ReceivedTo:   time.Now().Add(-5 * time.Minute),
