@@ -29,7 +29,7 @@ func passwordAuthToken(t *testing.T, router http.Handler, path, password string)
 
 func accountAuthToken(t *testing.T, router http.Handler, path, username, password string) string {
 	t.Helper()
-	code, body := do(t, router, http.MethodPost, path, "", map[string]string{"username": username, "password": password})
+	code, body := do(t, router, http.MethodPost, path, "", map[string]string{"username": username, "password": password, "setup_code": testSetupCode})
 	if code != http.StatusCreated && code != http.StatusOK {
 		t.Fatalf("test login failed: status=%d", code)
 	}
@@ -160,8 +160,8 @@ func TestPasswordChangePreventsStaleLoginFromIssuingSession(t *testing.T) {
 	ctx := context.Background()
 	admins := &passwordChangeBeforeLoginRepo{fakeAdminRepo: newFakeAdminRepo()}
 	tokens := newFakeTokenRepo()
-	svc := appauth.NewService(admins, tokens, apptoken.NewService(tokens), true)
-	if _, err := svc.Bootstrap(ctx, "admin", passwordTestOld); err != nil {
+	svc := appauth.NewService(admins, tokens, apptoken.NewService(tokens), true).UseSetupCode(testSetupCode)
+	if _, err := svc.Bootstrap(ctx, "admin", passwordTestOld, testSetupCode); err != nil {
 		t.Fatal(err)
 	}
 	admins.beforeCreate = func() {

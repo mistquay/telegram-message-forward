@@ -802,8 +802,9 @@ type BootstrapStatusDTO struct {
 
 // BootstrapRequest 是创建首个管理员请求。
 type BootstrapRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password" binding:"required"`
+	Username  string `json:"username"`
+	Password  string `json:"password" binding:"required"`
+	SetupCode string `json:"setup_code"`
 }
 
 // LoginRequest 是管理后台用户名密码登录请求。

@@ -43,6 +43,9 @@ type SecurityConfig struct {
 	// 仅在开发或单人本地使用时可通过 TMF_SECURITY_AUTH_ENABLED=false 关闭；
 	// /healthz 始终无鉴权。
 	AuthEnabled bool `mapstructure:"auth_enabled"`
+	// SetupCode 是可选的首次初始化码（TMF_SECURITY_SETUP_CODE）。
+	// 留空时服务在尚无管理员时随机生成一个，并只在启动日志中输出；初始化完成后失效。
+	SetupCode string `mapstructure:"setup_code"`
 }
 
 // MediaConfig 是媒体文件存储配置。

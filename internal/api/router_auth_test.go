@@ -26,6 +26,9 @@ import (
 	"telegram-message-forward/internal/security"
 )
 
+// testSetupCode 是测试用的首次初始化码。
+const testSetupCode = "TEST-SETUP-CODE"
+
 // fakeTokenRepo 是内存版 apitoken 仓储，供无 DB 的路由鉴权测试使用。
 type fakeTokenRepo struct {
 	mu     sync.Mutex
@@ -295,7 +298,7 @@ func buildRouterWithRepos(t *testing.T, authEnabled bool, repo *fakeTokenRepo, a
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	tokenSvc := apptoken.NewService(repo)
-	authSvc := appauth.NewService(adminRepo, repo, tokenSvc, authEnabled)
+	authSvc := appauth.NewService(adminRepo, repo, tokenSvc, authEnabled).UseSetupCode(testSetupCode)
 	sinkSvc := appsink.NewService(fakeSinkRepo{})
 	validator := security.TokenValidator{
 		Lookup: func(hash string) (bool, error) {
@@ -453,7 +456,7 @@ func TestBootstrapOnlyWhenNoActiveAdmin(t *testing.T) {
 	}
 
 	// 创建首个管理员并返回浏览器会话 token。
-	code, body = do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", map[string]any{"username": "admin", "password": "secret123"})
+	code, body = do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", map[string]any{"username": "admin", "password": "secret-password-123", "setup_code": testSetupCode})
 	if code != http.StatusCreated {
 		t.Fatalf("首个管理员应 201，实际 %d: %s", code, body)
 	}
@@ -479,12 +482,12 @@ func TestBootstrapOnlyWhenNoActiveAdmin(t *testing.T) {
 	}
 
 	// 再次创建：409 冲突。
-	if code, _ := do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", map[string]any{"username": "x", "password": "secret123"}); code != http.StatusConflict {
+	if code, _ := do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", map[string]any{"username": "x", "password": "secret-password-123", "setup_code": testSetupCode}); code != http.StatusConflict {
 		t.Fatalf("重复 bootstrap 应 409，实际 %d", code)
 	}
 
 	// 用用户名密码登录成功。
-	if code, _ := do(t, r, http.MethodPost, "/api/v1/auth/login", "", map[string]any{"username": "admin", "password": "secret123"}); code != http.StatusOK {
+	if code, _ := do(t, r, http.MethodPost, "/api/v1/auth/login", "", map[string]any{"username": "admin", "password": "secret-password-123", "setup_code": testSetupCode}); code != http.StatusOK {
 		t.Fatalf("有效用户名密码登录应 200，实际 %d", code)
 	}
 	// 错误密码登录失败。
@@ -507,7 +510,7 @@ func TestBootstrapConcurrent(t *testing.T) {
 	for i := 0; i < n; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			code, _ := do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", map[string]any{"username": "admin", "password": "secret123"})
+			code, _ := do(t, r, http.MethodPost, "/api/v1/auth/bootstrap", "", map[string]any{"username": "admin", "password": "secret-password-123", "setup_code": testSetupCode})
 			codes[idx] = code
 		}(i)
 	}

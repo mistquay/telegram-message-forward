@@ -3,8 +3,11 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -24,6 +27,9 @@ type Service struct {
 	tokens      *apptoken.Service
 	authEnabled bool
 	sessionTTL  time.Duration
+
+	setupMu   sync.Mutex
+	setupCode string
 }
 
 // NewService 创建登录服务。authEnabled 表示 /api/v1 是否启用 Bearer Token 鉴权。
@@ -78,7 +84,75 @@ var (
 	ErrSamePassword    = errors.New("新密码不能与当前密码相同")
 	ErrNewUsername     = errors.New("用户名需要 3～64 个字符，不能包含空白或控制字符")
 	ErrSameUsername    = errors.New("新用户名不能与当前用户名相同")
+	ErrSetupCode       = errors.New("初始化码不正确，请在服务启动日志中查找「首次初始化码」")
+	ErrInitialPassword = errors.New("密码至少需要 16 个字符，且不能超过 72 字节")
 )
+
+// UseSetupCode 使用部署方预先配置的初始化码（例如环境变量），不再随机生成。
+func (s *Service) UseSetupCode(code string) *Service {
+	s.setupMu.Lock()
+	s.setupCode = strings.TrimSpace(code)
+	s.setupMu.Unlock()
+	return s
+}
+
+// EnsureSetupCode 在尚无管理员时准备首次初始化码。
+//
+// 返回 needed=false 表示已初始化，无需初始化码；generated=true 表示本次随机生成，
+// 调用方需要通过启动日志告知部署者。初始化码只保存在进程内存中，重启后重新生成。
+func (s *Service) EnsureSetupCode(ctx context.Context) (code string, needed, generated bool, err error) {
+	can, err := s.canBootstrap(ctx)
+	if err != nil || !can {
+		return "", false, false, err
+	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.setupCode != "" {
+		return s.setupCode, true, false, nil
+	}
+	code, err = newSetupCode()
+	if err != nil {
+		return "", true, false, err
+	}
+	s.setupCode = code
+	return code, true, true, nil
+}
+
+func (s *Service) checkSetupCode(code string) bool {
+	s.setupMu.Lock()
+	expected := s.setupCode
+	s.setupMu.Unlock()
+	code = strings.ToUpper(strings.TrimSpace(code))
+	return expected != "" && subtle.ConstantTimeCompare([]byte(code), []byte(strings.ToUpper(expected))) == 1
+}
+
+// setupCodeAlphabet 去掉了易混淆的 0/O、1/I/L。
+const setupCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+// newSetupCode 生成形如 XXXX-XXXX-XXXX 的随机初始化码（约 59 bit 熵）。
+func newSetupCode() (string, error) {
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for i, v := range buf {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(setupCodeAlphabet[int(v)%len(setupCodeAlphabet)])
+	}
+	return b.String(), nil
+}
+
+func validPassword(password string) bool {
+	return utf8.RuneCountInString(password) >= 16 && len(password) <= 72 && strings.TrimSpace(password) != ""
+}
+
+func validUsername(username string) bool {
+	length := utf8.RuneCountInString(username)
+	return length >= 3 && length <= 64 && strings.IndexFunc(username, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
+}
 
 // LoginResult 是登录/初始化成功后的浏览器会话结果。
 type LoginResult struct {
@@ -89,13 +163,27 @@ type LoginResult struct {
 }
 
 // Bootstrap 在没有任何 active 管理员时创建首个管理员，并签发浏览器会话。
-func (s *Service) Bootstrap(ctx context.Context, username, password string) (*LoginResult, error) {
+// 必须提供启动日志中的一次性初始化码，防止公网部署时被他人抢先初始化。
+func (s *Service) Bootstrap(ctx context.Context, username, password, setupCode string) (*LoginResult, error) {
+	can, err := s.canBootstrap(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !can {
+		return nil, ErrBootstrapClosed{}
+	}
+	if !s.checkSetupCode(setupCode) {
+		return nil, ErrSetupCode
+	}
 	username = strings.TrimSpace(username)
 	if username == "" {
 		username = "admin"
 	}
-	if strings.TrimSpace(password) == "" {
-		return nil, errors.New("密码不能为空")
+	if !validUsername(username) {
+		return nil, ErrNewUsername
+	}
+	if !validPassword(password) {
+		return nil, ErrInitialPassword
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -154,7 +242,7 @@ func (s *Service) ChangePassword(ctx context.Context, token, currentPassword, ne
 	if err != nil {
 		return err
 	}
-	if utf8.RuneCountInString(newPassword) < 16 || len(newPassword) > 72 || strings.TrimSpace(newPassword) == "" {
+	if !validPassword(newPassword) {
 		return ErrNewPassword
 	}
 	if newPassword == currentPassword {
@@ -181,8 +269,7 @@ func (s *Service) ChangeUsername(ctx context.Context, token, currentPassword, ne
 		return err
 	}
 	newUsername = strings.TrimSpace(newUsername)
-	length := utf8.RuneCountInString(newUsername)
-	if length < 3 || length > 64 || strings.IndexFunc(newUsername, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+	if !validUsername(newUsername) {
 		return ErrNewUsername
 	}
 	if newUsername == user.Username {

@@ -44,14 +44,19 @@ func (h *AuthHandler) Bootstrap(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
-	res, err := h.svc.Bootstrap(c.Request.Context(), strings.TrimSpace(req.Username), req.Password)
+	res, err := h.svc.Bootstrap(c.Request.Context(), strings.TrimSpace(req.Username), req.Password, req.SetupCode)
 	if err != nil {
 		var closed appauth.ErrBootstrapClosed
-		if errors.As(err, &closed) {
+		switch {
+		case errors.As(err, &closed):
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-			return
+		case errors.Is(err, appauth.ErrSetupCode):
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		case errors.Is(err, appauth.ErrInitialPassword), errors.Is(err, appauth.ErrNewUsername):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			respondError(c, err)
 		}
-		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"data": dto.LoginResultDTO{

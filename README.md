@@ -90,7 +90,7 @@ go run ./cmd/server
 
 ## 首次使用流程
 
-1. 打开管理后台，首次访问引导创建管理员账号
+1. 打开管理后台，首次访问引导创建管理员账号：需要输入服务启动日志中的「首次初始化码」（`docker compose logs app` 中查找 `setup_code`），也可以通过 `TMF_SECURITY_SETUP_CODE` 预先指定。初始化码只在尚无管理员时有效，管理员密码至少 16 个字符
 2. **Telegram 配置** 页录入 App ID / App Hash（从 [my.telegram.org](https://my.telegram.org) 申请），如需代理一并配置
 3. **账号** 页添加 Telegram 账号，页面上完成验证码或扫码登录
 4. **监听源** 页添加要监听的频道/群组（或 RSS、Webhook 源）

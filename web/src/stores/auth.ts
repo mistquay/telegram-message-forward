@@ -57,8 +57,8 @@ export const useAuthStore = defineStore('auth', {
       await this.fetchMe()
     },
     // 创建首个管理员，成功后保存会话 token 并刷新身份。
-    async bootstrap(username: string, password: string) {
-      const created = await authApi.bootstrapAdmin(username, password)
+    async bootstrap(username: string, password: string, setupCode: string) {
+      const created = await authApi.bootstrapAdmin(username, password, setupCode)
       this.saveToken(created.token)
       await this.fetchMe()
       return created

@@ -52,6 +52,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("database.auto_migrate", false)
 	// 鉴权默认开启；仅开发/本地可通过 TMF_SECURITY_AUTH_ENABLED=false 关闭。
 	v.SetDefault("security.auth_enabled", true)
+	v.SetDefault("security.setup_code", "")
 	v.SetDefault("dispatch.worker_count", 2)
 	v.SetDefault("dispatch.poll_interval", "2s")
 	v.SetDefault("dispatch.visibility_timeout", "5m")

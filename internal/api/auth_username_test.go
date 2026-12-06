@@ -135,8 +135,8 @@ func TestUsernameChangePreventsStaleLoginFromIssuingSession(t *testing.T) {
 	ctx := context.Background()
 	admins := &passwordChangeBeforeLoginRepo{fakeAdminRepo: newFakeAdminRepo()}
 	tokens := newFakeTokenRepo()
-	svc := appauth.NewService(admins, tokens, apptoken.NewService(tokens), true)
-	if _, err := svc.Bootstrap(ctx, "admin", passwordTestOld); err != nil {
+	svc := appauth.NewService(admins, tokens, apptoken.NewService(tokens), true).UseSetupCode(testSetupCode)
+	if _, err := svc.Bootstrap(ctx, "admin", passwordTestOld, testSetupCode); err != nil {
 		t.Fatal(err)
 	}
 	admins.beforeCreate = func() {

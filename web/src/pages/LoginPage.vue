@@ -18,6 +18,8 @@ const username = ref('')
 const password = ref('')
 const bootstrapUsername = ref('admin')
 const bootstrapPassword = ref('')
+const bootstrapConfirm = ref('')
+const bootstrapSetupCode = ref('')
 
 // 展示模式：dev（免鉴权） / bootstrap（首次初始化） / login（输入 token）。
 const mode = computed<'dev' | 'bootstrap' | 'login'>(() => {
@@ -62,13 +64,29 @@ async function doLogin() {
 }
 
 async function doBootstrap() {
+  if (!bootstrapSetupCode.value.trim()) {
+    message.warning('请输入启动日志中的首次初始化码')
+    return
+  }
   if (!bootstrapUsername.value.trim() || !bootstrapPassword.value) {
     message.warning('请输入管理员用户名和密码')
     return
   }
+  if ([...bootstrapPassword.value].length < 16) {
+    message.warning('密码至少需要 16 个字符，建议使用密码管理器生成')
+    return
+  }
+  if (bootstrapPassword.value !== bootstrapConfirm.value) {
+    message.warning('两次输入的密码不一致')
+    return
+  }
   loading.value = true
   try {
-    await auth.bootstrap(bootstrapUsername.value.trim() || 'admin', bootstrapPassword.value)
+    await auth.bootstrap(
+      bootstrapUsername.value.trim() || 'admin',
+      bootstrapPassword.value,
+      bootstrapSetupCode.value.trim(),
+    )
     message.success('管理员已创建')
     enter()
   } catch (e) {
@@ -105,15 +123,23 @@ async function doBootstrap() {
         <!-- 首次初始化 -->
         <div v-else-if="mode === 'bootstrap'">
           <n-alert type="info" title="首次使用：创建管理员">
-            系统尚无管理员。创建后即可用用户名和密码登录后台。
+            系统尚无管理员。请先在服务启动日志中找到「首次初始化码」（如
+            <n-text code>docker compose logs app</n-text>），创建后即可用用户名和密码登录后台。
           </n-alert>
           <n-space vertical class="mt">
+            <n-input v-model:value="bootstrapSetupCode" placeholder="首次初始化码，如 ABCD-EFGH-JKMN" />
             <n-input v-model:value="bootstrapUsername" placeholder="用户名，如 admin" />
             <n-input
               v-model:value="bootstrapPassword"
               type="password"
               show-password-on="click"
-              placeholder="登录密码"
+              placeholder="登录密码（至少 16 个字符）"
+            />
+            <n-input
+              v-model:value="bootstrapConfirm"
+              type="password"
+              show-password-on="click"
+              placeholder="再次输入密码"
               @keyup.enter="doBootstrap"
             />
             <n-button type="primary" block :loading="loading" @click="doBootstrap">

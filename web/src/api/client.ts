@@ -118,8 +118,10 @@ http.interceptors.response.use(
 export const authApi = {
   bootstrapStatus: () =>
     http.get<ApiItem<BootstrapStatus>>('/auth/bootstrap').then((r) => r.data.data),
-  bootstrapAdmin: (username: string, password: string) =>
-    http.post<ApiItem<{ token: string }>>('/auth/bootstrap', { username, password }).then((r) => r.data.data),
+  bootstrapAdmin: (username: string, password: string, setupCode: string) =>
+    http
+      .post<ApiItem<{ token: string }>>('/auth/bootstrap', { username, password, setup_code: setupCode })
+      .then((r) => r.data.data),
   login: (username: string, password: string) =>
     http
       .post<ApiItem<{ authenticated: boolean; token: string }>>('/auth/login', { username, password })

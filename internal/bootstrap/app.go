@@ -71,6 +71,7 @@ type App struct {
 	workers     []*dispatch.Worker
 	srcManager  *appsource.Manager
 	tgLogin     *apptelegramlogin.Service
+	auth        *appauth.Service
 	aiSched     *appaidigest.Scheduler
 	mediaStore  *mediastore.Manager
 	settingsSvc *appsettings.Service
@@ -332,7 +333,8 @@ func Build(cfg *config.Config) (*App, error) {
 	sourceSvc.RegisterPlugin("rss", rssPlugin)
 	sourceSvc.RegisterPlugin("webhook", webhookPlugin)
 	tokenSvc := apptoken.NewService(apiTokens)
-	authSvc := appauth.NewService(admins, apiTokens, tokenSvc, cfg.Security.AuthEnabled)
+	authSvc := appauth.NewService(admins, apiTokens, tokenSvc, cfg.Security.AuthEnabled).
+		UseSetupCode(cfg.Security.SetupCode)
 	tgConfigSvc := apptelegramconfig.NewService(telegramApps, proxies)
 	tgLoginRunner := infratelegram.LoginFlowService{}
 	tgQRRunner := infratelegram.NewQRSessionManager()
@@ -417,10 +419,29 @@ func Build(cfg *config.Config) (*App, error) {
 
 	return &App{
 		cfg: cfg, log: log, server: server, workers: workers,
-		srcManager: srcManager, tgLogin: tgLoginSvc, aiSched: aiScheduler,
+		srcManager: srcManager, tgLogin: tgLoginSvc, auth: authSvc, aiSched: aiScheduler,
 		mediaStore: mediaStore, settingsSvc: settingsSvc, chatArchive: chatArchiveSvc,
 		db: sqlDB, deps: deps,
 	}, nil
+}
+
+// announceSetupCode 在尚无管理员时通过启动日志告知一次性初始化码。
+// 初始化码只用于创建首个管理员，创建成功后立即失效，重启会重新生成。
+func (a *App) announceSetupCode(ctx context.Context) {
+	if a.auth == nil {
+		return
+	}
+	code, needed, generated, err := a.auth.EnsureSetupCode(ctx)
+	switch {
+	case err != nil:
+		a.log.Error("准备首次初始化码失败", "err", err)
+	case !needed:
+		return
+	case generated:
+		a.log.Warn("尚未创建管理员：请在管理后台输入首次初始化码完成初始化（仅本次进程有效，初始化后失效）", "setup_code", code)
+	default:
+		a.log.Warn("尚未创建管理员：请使用部署配置中的 security.setup_code 完成初始化")
+	}
 }
 
 // Handler 返回已装配的 HTTP handler，供集成测试使用。
@@ -542,6 +563,8 @@ func (a *App) Run(ctx context.Context) error {
 			a.log.Warn("释放运行时单实例锁失败", "err", err)
 		}
 	}()
+
+	a.announceSetupCode(ctx)
 
 	var wg sync.WaitGroup
 	for _, w := range a.workers {

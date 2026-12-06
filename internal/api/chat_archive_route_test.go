@@ -260,7 +260,7 @@ func buildRouterWithChatArchive(t *testing.T, authEnabled bool, repo *fakeTokenR
 	gin.SetMode(gin.TestMode)
 	adminRepo := newFakeAdminRepo()
 	tokenSvc := apptoken.NewService(repo)
-	authSvc := appauth.NewService(adminRepo, repo, tokenSvc, authEnabled)
+	authSvc := appauth.NewService(adminRepo, repo, tokenSvc, authEnabled).UseSetupCode(testSetupCode)
 	validator := security.TokenValidator{
 		Lookup: func(hash string) (bool, error) {
 			sess, user, err := adminRepo.GetActiveSessionByHash(context.Background(), hash, time.Now())
