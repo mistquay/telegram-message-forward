@@ -94,6 +94,18 @@ type Query struct {
 	Offset    int
 }
 
+// ReconcileQuery 是补处理候选消息的查询条件。
+type ReconcileQuery struct {
+	// ReceivedFrom / ReceivedTo 限定消息接收时间窗口；To 之后的消息可能仍在实时处理中。
+	ReceivedFrom time.Time
+	ReceivedTo   time.Time
+	// Reasons 是可重试的失败原因（evaluation.reason）。
+	Reasons []string
+	// MaxAttempts 是单条消息的补处理次数上限。
+	MaxAttempts int
+	Limit       int
+}
+
 type Repository interface {
 	Create(context.Context, *Record) error
 	List(context.Context, Query) ([]Record, int64, error)

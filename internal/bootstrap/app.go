@@ -236,7 +236,8 @@ func Build(cfg *config.Config) (*App, error) {
 		UseMediaStore(mediaStore).
 		UseDecisions(decisions).
 		UseProcessingTransaction(repository.NewProcessingTransaction(db)).
-		UseSourceCursor(sources)
+		UseSourceCursor(sources).
+		UseReconcile(decisions)
 	deliverySvc := appdelivery.NewService(deliveries, appdelivery.DisplayDeps{
 		Messages:  messages,
 		Sources:   sources,
@@ -639,6 +640,13 @@ func (a *App) Run(parent context.Context) error {
 	if err := a.srcManager.StartAll(ctx); err != nil {
 		a.log.Error("启动监听源失败", "err", err)
 	}
+
+	// 定期补处理近期处理失败或中断的消息。
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.deps.Ingest.RunReconcile(ctx)
+	}()
 
 	// 异常退出的账号监听按退避自动重启。
 	wg.Add(1)

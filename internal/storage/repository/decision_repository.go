@@ -169,3 +169,32 @@ func (r *DecisionRepository) DeleteBefore(ctx context.Context, before time.Time,
 	res := r.db.WithContext(ctx).Exec("DELETE FROM message_decisions WHERE id IN (SELECT id FROM message_decisions WHERE created_at < ? ORDER BY id LIMIT ?)", before, limit)
 	return res.RowsAffected, res.Error
 }
+
+// ReconcileCandidates 返回需要补处理的消息 ID：时间窗口内落库后没有任何处理决策，
+// 或最近一次决策（新消息或补处理触发）因指定原因失败，且补处理次数未达上限。
+func (r *DecisionRepository) ReconcileCandidates(ctx context.Context, q decision.ReconcileQuery) ([]int64, error) {
+	if q.Limit <= 0 {
+		q.Limit = 50
+	}
+	const query = `
+SELECT m.id
+FROM messages m
+LEFT JOIN LATERAL (
+    SELECT d.trigger, d.status, d.evaluation->>'reason' AS reason
+    FROM message_decisions d
+    WHERE d.message_id = m.id
+    ORDER BY d.id DESC
+    LIMIT 1
+) last ON true
+WHERE m.received_at >= ? AND m.received_at < ?
+  AND (
+      last.status IS NULL
+      OR (last.status = 'error' AND last.trigger IN ('new', 'reconcile') AND last.reason IN ?)
+  )
+  AND (SELECT count(*) FROM message_decisions r WHERE r.message_id = m.id AND r.trigger = 'reconcile') < ?
+ORDER BY m.id
+LIMIT ?`
+	var ids []int64
+	err := r.db.WithContext(ctx).Raw(query, q.ReceivedFrom, q.ReceivedTo, q.Reasons, q.MaxAttempts, q.Limit).Scan(&ids).Error
+	return ids, err
+}

@@ -38,6 +38,7 @@ type Service struct {
 	cursors     sourceCursor
 	decisions   decision.Repository
 	transaction ProcessingTransaction
+	reconcile   ReconcileFinder
 }
 
 type ProcessingTransaction interface {
@@ -106,7 +107,7 @@ func (s *Service) Ingest(ctx context.Context, msg *domainmessage.NormalizedMessa
 		}
 	}
 
-	return s.processWithRetry(ctx, msg, false)
+	return s.processWithRetry(ctx, msg, false, triggerNew)
 }
 
 func (s *Service) ingestEdit(ctx context.Context, msg *domainmessage.NormalizedMessage) error {
@@ -132,8 +133,15 @@ func (s *Service) ingestEdit(ctx context.Context, msg *domainmessage.NormalizedM
 	if !result.Changed {
 		return nil
 	}
-	return s.processWithRetry(ctx, msg, true)
+	return s.processWithRetry(ctx, msg, true, triggerEdit)
 }
+
+// 决策记录的触发方式。
+const (
+	triggerNew       = "new"
+	triggerEdit      = "edit"
+	triggerReconcile = "reconcile"
+)
 
 // transientError 标记可重试的处理失败（数据库读取、入队事务），区别于配置错误等确定性失败。
 type transientError struct{ err error }
@@ -147,11 +155,7 @@ var processRetryDelays = []time.Duration{200 * time.Millisecond, time.Second}
 
 // processWithRetry 对瞬时失败做有限重试。消息落库与投递任务创建均幂等，重跑是安全的。
 // 失败决策只在放弃时记录一次，避免重试在决策记录与统计中重复计数。
-func (s *Service) processWithRetry(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool) error {
-	trigger := "new"
-	if edit {
-		trigger = "edit"
-	}
+func (s *Service) processWithRetry(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool, trigger string) error {
 	giveUp := func(attempts int, failure *decision.Evaluation, err error) error {
 		if failure != nil {
 			err = errors.Join(err, saveDecision(context.WithoutCancel(ctx), s.decisions, msg, trigger, *failure))
@@ -160,7 +164,7 @@ func (s *Service) processWithRetry(ctx context.Context, msg *domainmessage.Norma
 		return err
 	}
 	for i := 0; ; i++ {
-		failure, err := s.process(ctx, msg, edit)
+		failure, err := s.process(ctx, msg, edit, trigger)
 		if err == nil {
 			return nil
 		}
@@ -197,12 +201,8 @@ func (s *Service) evaluate(ctx context.Context, msg *domainmessage.NormalizedMes
 
 // process 求值并入队。失败时返回需要记录的失败决策（由调用方在放弃重试时写入）；
 // 成功路径的决策与投递任务在同一事务内提交。
-func (s *Service) process(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool) (*decision.Evaluation, error) {
+func (s *Service) process(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool, trigger string) (*decision.Evaluation, error) {
 	matches, result, err := s.evaluate(ctx, msg)
-	trigger := "new"
-	if edit {
-		trigger = "edit"
-	}
 	var failure *decision.Evaluation
 	if err == nil {
 		work := func(queue *dispatch.Queue, records decision.Repository) error {
