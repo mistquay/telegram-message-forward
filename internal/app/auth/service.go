@@ -212,23 +212,23 @@ func (s *Service) BootstrapFrom(ctx context.Context, clientIP, username, passwor
 	res, err := s.Bootstrap(ctx, username, password, setupCode)
 	switch {
 	case errors.Is(err, ErrSetupCode):
-		s.guard.fail(keys, []int{ipFailureThreshold})
+		s.guard.fail(keys...)
 	case err == nil:
 		s.guard.succeed(keys...)
 	}
 	return res, err
 }
 
-// LoginFrom 是带来源防护的 Login：按来源 IP 限速，并对来源与用户名的连续失败指数退避锁定。
+// LoginFrom 是带来源防护的 Login：同一来源 IP 连续失败后指数退避锁定。
 func (s *Service) LoginFrom(ctx context.Context, clientIP, username, password string) (*LoginResult, error) {
-	keys := []string{ipKey("login", clientIP), userKey("login", username)}
+	keys := []string{ipKey("login", clientIP)}
 	if err := s.guard.allow(keys...); err != nil {
 		return nil, err
 	}
 	res, err := s.Login(ctx, username, password)
 	switch {
 	case errors.Is(err, ErrInvalidCredential):
-		s.guard.fail(keys, []int{ipFailureThreshold, usernameFailureThreshold})
+		s.guard.fail(keys...)
 	case err == nil:
 		s.guard.succeed(keys...)
 	}
