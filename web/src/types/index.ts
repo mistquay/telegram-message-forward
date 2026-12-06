@@ -342,6 +342,22 @@ export interface DashboardSetupStatus {
   media_url_recommended: boolean
 }
 
+export interface DashboardTrendPoint {
+  hour: string
+  total: number
+  success: number
+  failed: number
+}
+
+export interface DashboardAccountIssue {
+  account_id: number
+  name: string
+  // unauthorized：登录已失效；error：监听异常（自动重试中）或账号状态异常。
+  kind: 'unauthorized' | 'error'
+  message: string
+  source_count: number
+}
+
 export interface DashboardSummary {
   since_hours: number
   window_total: number
@@ -363,6 +379,10 @@ export interface DashboardSummary {
     source: DashboardFailureBucket[]
   }
   setup: DashboardSetupStatus
+  // 窗口内逐小时投递数量（已补齐无数据的小时）。
+  trend?: DashboardTrendPoint[]
+  // 登录失效或监听异常、需要用户处理的账号。
+  account_issues?: DashboardAccountIssue[]
   ai?: {
     profiles: number
     runs: number
