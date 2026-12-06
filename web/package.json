@@ -13,7 +13,6 @@
     "test:filters": "node --experimental-strip-types --test src/utils/filterConditions.test.ts"
   },
   "dependencies": {
-    "@types/qrcode": "^1.5.6",
     "@vue-flow/core": "^1.48.2",
     "axios": "^1.7.9",
     "dompurify": "^3.4.11",
@@ -26,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^5.2.1",
     "typescript": "~5.7.2",
     "vite": "^6.0.7",
