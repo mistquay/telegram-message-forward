@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import PageHeader from '@/components/PageHeader.vue'
 import ClayIcon from '@/components/ClayIcon.vue'
@@ -837,6 +837,13 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault()
   event.returnValue = ''
 }
+
+// 过滤器、消息模板与本页是同一路由下的标签：切走标签只改 ?tab=，属于路由更新而非离开，也要确认草稿。
+onBeforeRouteUpdate(async (to) => {
+  const tab = Array.isArray(to.query.tab) ? to.query.tab[0] : to.query.tab
+  if (tab && tab !== 'flow') return confirmDiscardDraft()
+  return true
+})
 
 onBeforeRouteLeave(async () => {
   return confirmDiscardDraft()

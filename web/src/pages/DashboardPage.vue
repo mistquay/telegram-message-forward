@@ -22,6 +22,8 @@ const statusCount = computed(() => summary.value?.status ?? {})
 const count = (key: string) => statusCount.value[key] ?? 0
 const windowTotal = computed(() => summary.value?.window_total ?? 0)
 const failedTotal = computed(() => count('dead') + count('failed'))
+// 失败包含 dead（重试用尽）与 failed 两种状态，投递记录一次只能按一种筛选，跳到数量多的那种。
+const failedStatus = computed(() => (count('failed') > count('dead') ? 'failed' : 'dead'))
 
 const successRate = computed(() => {
   if (windowTotal.value === 0) return '—'
@@ -33,7 +35,7 @@ const successRate = computed(() => {
 const metrics = computed<Array<{ label: string; value: number; tone?: string; to: RouteLocationRaw }>>(() => [
   { label: '总投递', value: windowTotal.value, to: { name: 'deliveries' } },
   { label: '成功', value: count('success'), tone: 'ok', to: { name: 'deliveries', query: { status: 'success' } } },
-  { label: '失败', value: failedTotal.value, tone: failedTotal.value ? 'bad' : '', to: { name: 'deliveries', query: { status: 'dead' } } },
+  { label: '失败', value: failedTotal.value, tone: failedTotal.value ? 'bad' : '', to: { name: 'deliveries', query: { status: failedStatus.value } } },
   { label: '待重试', value: count('retrying'), tone: count('retrying') ? 'warn' : '', to: { name: 'deliveries', query: { status: 'retrying' } } },
   { label: '待投递', value: count('pending'), to: { name: 'deliveries', query: { status: 'pending' } } },
 ])
@@ -188,7 +190,7 @@ onMounted(load)
           <strong>近 {{ windowHours }} 小时有 {{ failedTotal }} 条投递失败</strong>
           <span>失败的投递不会自动重发，可在投递记录中查看原因并重试。</span>
         </div>
-        <n-button size="small" secondary @click="router.push({ name: 'deliveries', query: { status: 'dead' } })">
+        <n-button size="small" secondary @click="router.push({ name: 'deliveries', query: { status: failedStatus } })">
           查看失败
         </n-button>
       </div>
