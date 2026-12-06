@@ -171,7 +171,7 @@ function deliveryStatusLabel(status: string): string {
             <NCard v-if="detail.run.delivery_tasks?.length" title="投递状态" size="small" class="raw-card">
               <div class="delivery-list">
                 <div v-for="task in detail.run.delivery_tasks" :key="task.id" class="delivery-row">
-                  <span>#{{ task.id }} · Sink {{ task.sink_id }}</span>
+                  <span>#{{ task.id }} · 渠道 #{{ task.sink_id }}</span>
                   <NTag size="small" :type="task.status === 'success' ? 'success' : task.status === 'dead' || task.status === 'failed' ? 'error' : 'warning'">
                     {{ deliveryStatusLabel(task.status) }} · {{ task.attempt_count }} 次
                   </NTag>

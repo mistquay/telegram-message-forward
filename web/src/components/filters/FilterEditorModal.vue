@@ -46,7 +46,7 @@ async function submit(): Promise<void> {
     if (props.filter?.id) {
       const refs = await filtersApi.references(props.filter.id)
       if (refs.length) {
-        const confirmed = await new Promise<boolean>((resolve) => dialog.warning({ title: '修改共享过滤器', content: `将影响 ${refs.filter((r) => r.kind === 'flow').length} 个 Flow 节点和 ${refs.filter((r) => r.kind === 'ai_digest').length} 个 AI 整理配置。建议先测试并比较新旧结果；已入队任务不会被撤销。`, positiveText: '确认保存', negativeText: '返回检查', onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false), onMaskClick: () => resolve(false) }))
+        const confirmed = await new Promise<boolean>((resolve) => dialog.warning({ title: '修改共享过滤器', content: `将影响 ${refs.filter((r) => r.kind === 'flow').length} 个转发规则节点和 ${refs.filter((r) => r.kind === 'ai_digest').length} 个 AI 整理配置。建议先测试并比较新旧结果；已入队任务不会被撤销。`, positiveText: '确认保存', negativeText: '返回检查', onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false), onClose: () => resolve(false), onMaskClick: () => resolve(false) }))
         if (!confirmed) return
       }
     }

@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import ClayIcon from '@/components/ClayIcon.vue'
+import { inject, useSlots } from 'vue'
+import { PAGE_HEADER_COMPACT } from '@/components/pageHeaderContext'
 
+// icon 保留为兼容参数：页面标题不再配彩色图标块，保持界面克制。
 defineProps<{ title: string; desc?: string; icon?: string }>()
+
+// 被合并到标签页容器时，标签名已经说明了页面，不再重复显示大标题。
+const compact = inject(PAGE_HEADER_COMPACT, false)
+const slots = useSlots()
 </script>
 
 <template>
-  <header class="page-header">
-    <div class="ph-heading">
-      <div v-if="icon" class="ph-icon">
-        <ClayIcon :name="icon" :size="20" />
-      </div>
-      <div class="ph-titles">
-        <h1 class="ph-title">{{ title }}</h1>
-        <p v-if="desc" class="ph-desc">{{ desc }}</p>
-      </div>
+  <header v-if="!compact || desc || slots.actions" class="page-header" :class="{ compact }">
+    <div class="ph-titles">
+      <h1 v-if="!compact" class="ph-title">{{ title }}</h1>
+      <p v-if="desc" class="ph-desc">{{ desc }}</p>
     </div>
-    <div v-if="$slots.actions" class="ph-actions">
+    <div v-if="slots.actions" class="ph-actions">
       <slot name="actions" />
     </div>
   </header>
@@ -31,24 +32,9 @@ defineProps<{ title: string; desc?: string; icon?: string }>()
   padding: 2px 0 4px;
 }
 
-.ph-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-
-.ph-icon {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  border: 0;
-  border-radius: 8px;
-  color: var(--clay-primary);
-  background: var(--clay-primary-soft);
-  border: 1px solid color-mix(in srgb, var(--clay-primary) 16%, var(--clay-border));
+.page-header.compact {
+  align-items: center;
+  padding: 0;
 }
 
 .ph-titles {
@@ -59,7 +45,7 @@ defineProps<{ title: string; desc?: string; icon?: string }>()
   margin: 0;
   color: var(--clay-text);
   font-size: 20px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.25;
   text-wrap: balance;
 }
@@ -68,6 +54,10 @@ defineProps<{ title: string; desc?: string; icon?: string }>()
   margin: 4px 0 0;
   color: var(--clay-text-2);
   font-size: 13px;
+}
+
+.compact .ph-desc {
+  margin: 0;
 }
 
 .ph-actions {

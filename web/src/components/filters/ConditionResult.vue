@@ -5,7 +5,7 @@ defineOptions({ name: 'ConditionResultTree' })
 defineProps<{ result: ConditionResult }>()
 const labels: Record<string, string> = { passed: '通过', blocked: '不通过', error: '执行失败', skipped: '未执行' }
 const scopeNames: Record<string, string> = { text: '正文', links: '链接地址', media_names: '附件名称', media_captions: '附件说明' }
-const reasons: Record<string, string> = { short_circuit: '前序条件已确定结果，短路未执行', filter_resolution_failed: '共享过滤器不存在、读取失败或配置无效', filter_resolution_aborted: '其他共享过滤器解析失败，本次未执行', condition_execution_failed: '条件执行失败', stop_on_match: '前一个 Flow 命中即停，本条件未执行', path_not_reached: '路径没有到达此节点，本条件未执行' }
+const reasons: Record<string, string> = { short_circuit: '前序条件已确定结果，短路未执行', filter_resolution_failed: '共享过滤器不存在、读取失败或配置无效', filter_resolution_aborted: '其他共享过滤器解析失败，本次未执行', condition_execution_failed: '条件执行失败', stop_on_match: '前一个转发规则命中即停，本条件未执行', path_not_reached: '路径没有到达此节点，本条件未执行' }
 </script>
 
 <template>

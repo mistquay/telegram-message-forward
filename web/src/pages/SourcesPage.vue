@@ -299,7 +299,7 @@ async function addWebhookSource() {
     webhookForm.name = ''
     webhookForm.token = ''
     webhookForm.enabled = true
-    message.success(`Webhook Source 已添加，接收路径 /api/v1/sources/${created.id}/webhook`)
+    message.success(`Webhook 来源已添加，接收路径 /api/v1/sources/${created.id}/webhook`)
     await load()
   } catch (e) {
     message.error('添加 Webhook 失败：' + errText(e))
@@ -358,7 +358,7 @@ function actionButton(label: string, icon: string, onClick: () => void, type?: '
   )
 }
 
-// 各类型表格共用的尾部列：运行状态、关联 Flow、启用、操作。
+// 各类型表格共用的尾部列：运行状态、关联转发规则、启用、操作。
 function commonTailColumns(): DataTableColumns<Source> {
   return [
     {
@@ -384,7 +384,7 @@ function commonTailColumns(): DataTableColumns<Source> {
         ]),
     },
     {
-      title: '关联 Flow',
+      title: '关联转发规则',
       key: 'rules',
       width: 100,
       render: (row) => {
@@ -393,7 +393,7 @@ function commonTailColumns(): DataTableColumns<Source> {
         return h(
           NButton,
           { text: true, type: 'primary', onClick: () => goToFlows(row.id) },
-          { default: () => `${count} 个 Flow` },
+          { default: () => `${count} 个转发规则` },
         )
       },
     },
@@ -410,7 +410,7 @@ function commonTailColumns(): DataTableColumns<Source> {
       render: (row) =>
         h('div', { class: 'action-row' }, [
           actionButton('查看编排', 'flow', () => goToFlow(row.id)),
-          actionButton('创建 Flow', 'plus', () => createRuleForSource(row.id)),
+          actionButton('创建转发规则', 'plus', () => createRuleForSource(row.id)),
           actionButton('删除', 'trash', () => confirmDelete(row), 'error'),
         ]),
     },

@@ -129,11 +129,11 @@ onMounted(async () => { await load(); const id = Number(route.query.filter_id); 
 
 <template>
   <NSpace vertical size="large">
-    <PageHeader title="过滤器" desc="配置意图、验证效果、追踪每一次判断。只有被 Flow 或 AI 整理引用才会生效。" icon="shield">
+    <PageHeader title="过滤器" desc="配置意图、验证效果、追踪每一次判断。只有被转发规则或 AI 整理引用才会生效。" icon="shield">
       <template #actions><NButton type="primary" @click="openCreate"><template #icon><ClayIcon name="plus" :size="16" /></template>新建过滤器</NButton><NButton secondary :loading="loading" @click="load">刷新</NButton></template>
     </PageHeader>
     <div class="filter-toolbar"><NInput v-model:value="q" clearable placeholder="搜索名称、说明、关键词、正则或条件" /><NSelect v-model:value="usage" :options="[{ label: '全部过滤器', value: 'all' }, { label: '未被引用', value: 'unused' }, { label: '24h 有异常', value: 'error' }]" /></div>
-    <NText depth="3">执行统计：近 24 小时实时 Flow 的过滤器执行次数（同一消息经过多个节点可能计多次）；AI 结果在对应运行详情中查看。</NText>
+    <NText depth="3">执行统计：近 24 小时实时转发规则的过滤器执行次数（同一消息经过多个节点可能计多次）；AI 结果在对应运行详情中查看。</NText>
     <NDataTable :loading="loading" :columns="columns" :data="filtered" :bordered="false" :scroll-x="1120" :row-key="(row: Filter) => row.id" :pagination="{ page, pageSize: 20, onChange: (value: number) => page = value }" />
     <FilterEditorModal v-model:show="showModal" :filter="editing" :condition-descriptors="conditionDescriptors" :draft-source-revision="draftSourceRevision" @saved="saved" />
     <NDrawer :show="drawer" :width="'min(900px, 100vw)'" @update:show="(v: boolean) => { if (!v) closeDetail() }">
@@ -152,7 +152,7 @@ onMounted(async () => { await load(); const id = Number(route.query.filter_id); 
               <NTabPane name="refs" :tab="`引用位置 (${refs.length})`">
                 <NEmpty v-if="!refs.length" description="没有引用位置" />
                 <div v-for="(r, i) in refs" :key="i" class="reference">
-                  <RouterLink :to="r.kind === 'flow' ? { name: 'flow', query: { flow_id: String(r.id) } } : { name: 'ai-digests', query: { profile_id: String(r.id) } }">{{ r.kind === 'flow' ? 'Flow' : 'AI 整理' }} · {{ r.name }} {{ r.node_id ? `· 节点 #${r.node_id}` : '' }}</RouterLink>
+                  <RouterLink :to="r.kind === 'flow' ? { name: 'flow', query: { flow_id: String(r.id) } } : { name: 'ai-digests', query: { profile_id: String(r.id) } }">{{ r.kind === 'flow' ? '转发规则' : 'AI 整理' }} · {{ r.name }} {{ r.node_id ? `· 节点 #${r.node_id}` : '' }}</RouterLink>
                   <NTag size="small">{{ r.enabled ? '启用' : '停用' }}</NTag>
                 </div>
               </NTabPane>

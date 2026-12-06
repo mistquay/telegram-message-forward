@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountStatusLabel } from '@/utils/labels'
 import { computed, h, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NSpace, NTag, useDialog, useMessage, type DataTableColumns } from 'naive-ui'
@@ -138,7 +139,7 @@ const columns: DataTableColumns<Account> = [
   {
     title: '状态',
     key: 'status',
-    render: (r) => h(NTag, { type: statusType[r.status] ?? 'default', size: 'small' }, { default: () => r.status }),
+    render: (r) => h(NTag, { type: statusType[r.status] ?? 'default', size: 'small' }, { default: () => accountStatusLabel(r.status) }),
   },
   {
     title: '操作',
@@ -177,7 +178,7 @@ onMounted(load)
 
     <n-alert type="info" title="登录说明">
       新建账号后点击「登录」，在弹窗中完成 Telegram 登录（发送验证码 → 输入验证码 →
-      如有两步验证再输入密码），登录成功后状态变为 active。
+      如有两步验证再输入密码），登录成功后状态变为「已登录」。
     </n-alert>
 
     <n-data-table

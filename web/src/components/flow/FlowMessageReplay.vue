@@ -20,8 +20,8 @@ async function load() {
   <NButton secondary @click="load">按当前配置重新评估（只读）</NButton>
   <NModal v-model:show="open" preset="card" title="当前配置重评 · 不修改历史记录" :style="{ width: 'min(900px, calc(100vw - 24px))' }">
     <NAlert v-if="error" type="error">{{ error }}</NAlert>
-    <NSelect v-model:value="selected" :options="flows.map((f) => ({ label: f.name, value: f.id }))" placeholder="选择包含这个来源的 Flow" class="flow-select" />
-    <NEmpty v-if="!flow" description="没有适用的 Flow" /><FlowPreviewPanel v-else :key="`${flow.id}-${messageId}`" :flow="flow" :initial-message-id="messageId" />
+    <NSelect v-model:value="selected" :options="flows.map((f) => ({ label: f.name, value: f.id }))" placeholder="选择包含这个来源的转发规则" class="flow-select" />
+    <NEmpty v-if="!flow" description="没有适用的转发规则" /><FlowPreviewPanel v-else :key="`${flow.id}-${messageId}`" :flow="flow" :initial-message-id="messageId" />
   </NModal>
 </template>
 <style scoped>.flow-select { margin-bottom: 16px; }</style>

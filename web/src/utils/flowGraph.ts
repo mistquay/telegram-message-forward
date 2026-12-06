@@ -1,6 +1,6 @@
-// 概览模式的连线/启停操作对真实 Flow 图打补丁。
+// 概览模式的连线/启停操作对真实转发规则图打补丁。
 //
-// 不能走「Flow → 线性投影 → 重建请求」的往返：编辑模式画出的非线性 DAG
+// 不能走「转发规则 → 线性投影 → 重建请求」的往返：编辑模式画出的非线性 DAG
 // 会被投影压扁成线性链，分支结构与节点坐标全部丢失。这里直接在原图上
 // 做增量修改；拓扑有歧义（多过滤节点、同渠道多目标节点等）时拒绝操作，
 // 由调用方引导用户去编辑模式调整。
@@ -58,7 +58,7 @@ function patchSources(draft: Flow, wantIds: number[]): string | null {
   const sourceNodes = draft.nodes.filter((node) => node.type === 'source')
   const refs = sourceNodes.map((node) => node.ref_id ?? 0)
   if (new Set(refs).size !== refs.length) {
-    return '该 Flow 存在引用同一来源的多个节点'
+    return '该转发规则存在引用同一来源的多个节点'
   }
   const want = new Set(wantIds)
   for (const node of sourceNodes) {
@@ -69,7 +69,7 @@ function patchSources(draft: Flow, wantIds: number[]): string | null {
   const toAdd = wantIds.filter((id) => !have.has(id))
   if (!toAdd.length) return null
 
-  // 新来源接入现有来源的全部下游入口，与「这个 Flow 再监听一个来源」的直觉一致。
+  // 新来源接入现有来源的全部下游入口，与「这个转发规则再监听一个来源」的直觉一致。
   const entryIds = new Set<number>()
   for (const node of remaining) {
     for (const edge of draft.edges) {
@@ -99,7 +99,7 @@ function patchSources(draft: Flow, wantIds: number[]): string | null {
 function patchFilters(draft: Flow, wantIds: number[]): string | null {
   const filterNodes = draft.nodes.filter((node) => node.type === 'filter')
   if (filterNodes.length > 1) {
-    return '该 Flow 有多个过滤节点'
+    return '该转发规则有多个过滤节点'
   }
   if (filterNodes.length === 1) {
     const node = filterNodes[0]
@@ -125,7 +125,7 @@ function patchFilters(draft: Flow, wantIds: number[]): string | null {
 
   // 没有过滤节点时新建一个，插到全部来源与其下游之间。
   const sourceNodes = draft.nodes.filter((node) => node.type === 'source')
-  if (!sourceNodes.length) return '该 Flow 没有来源节点'
+  if (!sourceNodes.length) return '该转发规则没有来源节点'
   const sourceIds = new Set(sourceNodes.map((node) => node.id))
   // 插入会把所有来源出边改经过滤节点；各来源下游不一致时合并会串路，拒绝处理。
   const outSets = sourceNodes.map((node) =>
@@ -135,7 +135,7 @@ function patchFilters(draft: Flow, wantIds: number[]): string | null {
       .sort((a, b) => a - b)
       .join(','),
   )
-  if (new Set(outSets).size > 1) return '该 Flow 的多个来源接往不同分支'
+  if (new Set(outSets).size > 1) return '该转发规则的多个来源接往不同分支'
   const entryIds = new Set(draft.edges.filter((edge) => sourceIds.has(edge.from_node_id)).map((edge) => edge.to_node_id))
   if (!entryIds.size) return '无法确定过滤节点的插入位置'
   const node: FlowNode = {
@@ -156,7 +156,7 @@ function patchTargets(draft: Flow, wantTargets: RuleTarget[]): string | null {
   const targetNodes = draft.nodes.filter((node) => node.type === 'target')
   const refs = targetNodes.map((node) => node.ref_id ?? 0)
   if (new Set(refs).size !== refs.length) {
-    return '该 Flow 存在投递到同一渠道的多个目标节点'
+    return '该转发规则存在投递到同一渠道的多个目标节点'
   }
   const wantBySink = new Map(wantTargets.map((target) => [target.sink_id, target]))
   for (const node of targetNodes) {

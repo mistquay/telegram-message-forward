@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { messageTypeLabel } from '@/utils/labels'
 import { computed, h, onMounted, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NTag, NText, NTooltip, useMessage, type DataTableColumns, type PaginationProps, type SelectOption } from 'naive-ui'
@@ -42,7 +43,7 @@ const statusOptions = [
   { label: '已成功', value: 'success' },
   { label: '待重试', value: 'retrying' },
   { label: '失败', value: 'failed' },
-  { label: '已死亡', value: 'dead' },
+  { label: '最终失败', value: 'dead' },
 ]
 
 const statusType: Record<string, 'success' | 'warning' | 'error' | 'info' | 'default'> = {
@@ -61,17 +62,8 @@ const statusLabel: Record<string, string> = {
   success: '已成功',
   retrying: '待重试',
   failed: '失败',
-  dead: '已死亡',
+  dead: '最终失败',
   cancelled: '已取消',
-}
-
-const messageTypeLabel: Record<string, string> = {
-  text: '文本',
-  photo: '图片',
-  video: '视频',
-  document: '文件',
-  audio: '音频',
-  voice: '语音',
 }
 
 const pagination = computed<PaginationProps>(() => ({
@@ -142,7 +134,7 @@ async function retry(row: Delivery) {
 async function retryDeadBatch() {
   try {
     const result = await deliveriesApi.retryDead()
-    message.success(`已重新入队 ${result.requeued} 条 dead 任务`)
+    message.success(`已重新排队 ${result.requeued} 条失败的投递`)
     await reloadFromFirstPage()
   } catch (e) {
     message.error('批量重试失败：' + errText(e))
@@ -199,10 +191,7 @@ function targetMeta(row: Delivery): string {
 }
 
 function engineLabel(row: Delivery): string {
-  if (row.engine_name) return row.engine_name
-  if (row.origin_type === 'flow') return 'Flow 引擎'
-  if (row.origin_type === 'ai_digest') return 'AI 整理'
-  return 'Flow 引擎'
+  return row.origin_type === 'ai_digest' ? 'AI 整理' : '实时转发'
 }
 
 function engineTagType(row: Delivery): 'success' | 'warning' | 'error' | 'info' | 'default' {
@@ -213,14 +202,14 @@ function engineTagType(row: Delivery): 'success' | 'warning' | 'error' | 'info' 
 
 function deliveryOriginLabel(row: Delivery): string {
   if (row.origin_type === 'flow') {
-    const name = row.flow_name || (row.origin_id ? `Flow #${row.origin_id}` : '未知 Flow')
+    const name = row.flow_name || (row.origin_id ? `转发规则 #${row.origin_id}` : '未知转发规则')
     const node = row.origin_node_id ? ` / 节点 #${row.origin_node_id}` : ''
-    return `Flow：${name}${node}`
+    return `转发规则：${name}${node}`
   }
   if (row.origin_type === 'ai_digest') {
     return row.origin_id ? `AI整理：#${row.origin_id}` : 'AI整理'
   }
-  return row.flow_name || (row.origin_id ? `Flow：#${row.origin_id}` : '')
+  return row.flow_name || (row.origin_id ? `转发规则：#${row.origin_id}` : '')
 }
 
 function renderTarget(row: Delivery) {
@@ -240,7 +229,7 @@ function renderTarget(row: Delivery) {
 function messageText(row: Delivery): string {
   const text = row.message_text?.trim()
   if (text) return text
-  const type = row.message_type ? (messageTypeLabel[row.message_type] ?? row.message_type) : ''
+  const type = row.message_type ? messageTypeLabel(row.message_type) : ''
   return type ? `【${type}消息】` : '无文本内容'
 }
 
@@ -334,6 +323,9 @@ onMounted(() => {
   // 支持从编排页等入口带筛选条件跳转。
   sourceId.value = queryId('source_id')
   sinkId.value = queryId('sink_id')
+  const rawStatus = route.query.status
+  const queryStatus = Array.isArray(rawStatus) ? rawStatus[0] : rawStatus
+  if (queryStatus && statusOptions.some((o) => o.value === queryStatus)) status.value = queryStatus
   void load()
   void loadFilterOptions()
   const taskID = queryId('task_id')
@@ -373,7 +365,7 @@ onMounted(() => {
           <template #icon><ClayIcon name="refresh" :size="16" /></template>
           刷新
         </n-button>
-        <n-button secondary type="warning" @click="retryDeadBatch">批量重试 dead</n-button>
+        <n-button secondary type="warning" @click="retryDeadBatch">全部重试</n-button>
       </template>
     </PageHeader>
     <NAlert type="info" :show-icon="false">重试沿用原任务的消息快照，不会按当前过滤配置重新判断；如需检查现行规则，请从消息中心进行只读重评。已入队不代表外部发送成功。</NAlert>

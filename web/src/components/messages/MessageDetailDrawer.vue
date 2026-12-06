@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { messageTypeLabel } from '@/utils/labels'
 import type { MessageDetail } from '@/types'
 import MessageDeliverySummary from './MessageDeliverySummary.vue'
 import DecisionPanel from '@/components/filters/DecisionPanel.vue'
@@ -33,7 +34,7 @@ function mediaName(item: Record<string, unknown>, index: number): string {
               <strong>{{ detail.message.source_name }}</strong>
               <p>{{ detail.message.sender_name || detail.message.source_username || '未记录发送人' }}</p>
             </div>
-            <NTag size="small" :bordered="false">{{ detail.message.message_type }}</NTag>
+            <NTag size="small" :bordered="false">{{ messageTypeLabel(detail.message.message_type) }}</NTag>
           </header>
 
           <dl class="facts">
@@ -46,7 +47,7 @@ function mediaName(item: Record<string, unknown>, index: number): string {
           <section>
             <h3>消息内容</h3>
             <NText depth="3">当前保存的内容 revision {{ detail.message.content_revision ?? 1 }}；历史决策保留当时判断，不代表下方当前正文。</NText>
-            <div class="message-body">{{ detail.message.text || `【${detail.message.message_type}消息】` }}</div>
+            <div class="message-body">{{ detail.message.text || `【${messageTypeLabel(detail.message.message_type)}消息】` }}</div>
             <a v-if="detail.message.original_url" :href="detail.message.original_url" target="_blank" rel="noopener noreferrer">打开原消息</a>
           </section>
 

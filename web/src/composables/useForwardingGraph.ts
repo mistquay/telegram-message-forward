@@ -136,15 +136,15 @@ export function useForwardingGraph() {
   function warningsFor(source: Source, matchedRules: FlowRuleNode[]): string[] {
     const warnings: string[] = []
     if (!source.enabled) warnings.push('监听源已停用')
-    if (matchedRules.length === 0) warnings.push('尚未关联 Flow')
+    if (matchedRules.length === 0) warnings.push('尚未关联转发规则')
     for (const item of matchedRules) {
-      if (!item.rule.enabled) warnings.push(`Flow「${item.rule.name}」已停用`)
-      if (item.targets.length === 0) warnings.push(`Flow「${item.rule.name}」没有目标渠道`)
+      if (!item.rule.enabled) warnings.push(`转发规则「${item.rule.name}」已停用`)
+      if (item.targets.length === 0) warnings.push(`转发规则「${item.rule.name}」没有目标渠道`)
       for (const target of item.targets) {
-        if (!target.sink) warnings.push(`Flow「${item.rule.name}」引用了不存在的渠道 #${target.sinkId}`)
+        if (!target.sink) warnings.push(`转发规则「${item.rule.name}」引用了不存在的渠道 #${target.sinkId}`)
         else if (!target.sink.enabled) warnings.push(`渠道「${target.sink.name}」已停用`)
         if (target.templateId && !target.template) {
-          warnings.push(`Flow「${item.rule.name}」引用了不存在的模板 #${target.templateId}`)
+          warnings.push(`转发规则「${item.rule.name}」引用了不存在的模板 #${target.templateId}`)
         }
       }
     }
@@ -157,7 +157,7 @@ export function useForwardingGraph() {
     targets: FlowTargetNode[],
   ): string[] {
     const warnings: string[] = []
-    if (!rule.enabled) warnings.push('Flow 已停用')
+    if (!rule.enabled) warnings.push('转发规则已停用')
     if (ruleSources.length === 0) warnings.push('未指定监听来源')
     for (const source of ruleSources) {
       if (!source.source) warnings.push(`引用了不存在的来源 #${source.sourceId}`)

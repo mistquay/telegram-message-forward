@@ -39,7 +39,7 @@ const targetLabels: Record<string, string> = { would_enqueue: '模拟：路由�
 <template>
   <div class="flow-preview">
     <NAlert type="info" :show-icon="false">只读预演：不保存草稿、不创建任务、不发消息、不调用 AI。结果基于当前配置，不是历史处理事实。</NAlert>
-    <NSpace><NCheckbox v-model:checked="fullChain">包含同源其他 Flow（优先级 / 命中即停）</NCheckbox><NCheckbox v-model:checked="useReal">使用已采集消息</NCheckbox><NCheckbox v-model:checked="edit" :disabled="!useReal">模拟编辑补发交集</NCheckbox></NSpace>
+    <NSpace><NCheckbox v-model:checked="fullChain">包含同源其他转发规则（优先级 / 命中即停）</NCheckbox><NCheckbox v-model:checked="useReal">使用已采集消息</NCheckbox><NCheckbox v-model:checked="edit" :disabled="!useReal">模拟编辑补发交集</NCheckbox></NSpace>
     <NText v-if="edit" depth="3">编辑模拟假设当前内容是一条新编辑版本，只检查过滤和历史目标交集；不模拟 Telegram 内容是否变化及队列幂等，不会补发消息。</NText>
     <NInputNumber v-if="useReal" v-model:value="messageId" :min="1" placeholder="消息中心内部 ID" />
     <template v-else>
@@ -59,7 +59,7 @@ const targetLabels: Record<string, string> = { would_enqueue: '模拟：路由�
     <template v-if="output">
       <DecisionPanel :evaluation="output.evaluation" />
       <NEmpty v-if="!output.targets.length" description="没有匹配目标，查看上方条件判断原因" size="small" />
-      <section v-for="(target, i) in output.targets" :key="i" class="target-output"><strong>Flow #{{ target.flow_id }} / 节点 #{{ target.node_id }} → 渠道 #{{ target.sink_id }}</strong><NTag size="small">{{ targetLabels[target.status] ?? target.status }}</NTag><pre>{{ target.text || '[无正文]' }}</pre><NText v-if="target.media?.length" depth="3">附件 {{ target.media.length }} 个</NText></section>
+      <section v-for="(target, i) in output.targets" :key="i" class="target-output"><strong>转发规则 #{{ target.flow_id }} / 节点 #{{ target.node_id }} → 渠道 #{{ target.sink_id }}</strong><NTag size="small">{{ targetLabels[target.status] ?? target.status }}</NTag><pre>{{ target.text || '[无正文]' }}</pre><NText v-if="target.media?.length" depth="3">附件 {{ target.media.length }} 个</NText></section>
     </template>
   </div>
 </template>

@@ -129,7 +129,7 @@ function createRuleForSink(sinkId: number) {
 function confirmDelete(row: Sink) {
   dialog.warning({
     title: '删除渠道',
-    content: `确定删除渠道「${row.name}」？存在 Flow、AI 整理或历史投递引用时，系统会阻止删除并保留审计记录。`,
+    content: `确定删除渠道「${row.name}」？存在转发规则、AI 整理或历史投递引用时，系统会阻止删除并保留审计记录。`,
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: async () => {
@@ -212,7 +212,7 @@ const columns: DataTableColumns<Sink> = [
   },
   { title: '含密钥', key: 'has_secret', width: 90, render: (row) => (row.has_secret ? '是' : '否') },
   {
-    title: '关联 Flow',
+    title: '关联转发规则',
     key: 'rules',
     width: 110,
     render: (row) => {
@@ -221,7 +221,7 @@ const columns: DataTableColumns<Sink> = [
       return h(
         NButton,
         { text: true, type: 'primary', onClick: () => goToFlows(row.id) },
-        { default: () => `${count} 个 Flow` },
+        { default: () => `${count} 个转发规则` },
       )
     },
   },
@@ -238,7 +238,7 @@ const columns: DataTableColumns<Sink> = [
     render: (row) =>
       h('div', { class: 'action-row' }, [
         actionButton('查看编排', 'flow', () => goToFlow(row.id)),
-        actionButton('创建 Flow', 'plus', () => createRuleForSink(row.id)),
+        actionButton('创建转发规则', 'plus', () => createRuleForSink(row.id)),
         actionButton('编辑', 'edit', () => openEdit(row)),
         actionButton('删除', 'trash', () => confirmDelete(row), 'error'),
       ]),

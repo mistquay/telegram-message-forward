@@ -156,8 +156,8 @@ const setupChecklist = computed(() => [
   { label: '配置 Telegram 账号', done: accounts.value.length > 0, route: 'accounts' },
   { label: '同步监听源', done: stats.value.totalSources > 0, route: 'sources' },
   { label: '创建目标渠道', done: stats.value.totalSinks > 0, route: 'sinks' },
-  { label: '启用 Flow', done: stats.value.enabledRules > 0, route: 'flow' },
-  { label: 'Flow 关联来源', done: stats.value.linkedSources > 0, route: 'flow' },
+  { label: '启用转发规则', done: stats.value.enabledRules > 0, route: 'flow' },
+  { label: '转发规则关联来源', done: stats.value.linkedSources > 0, route: 'flow' },
 ])
 const setupIssues = computed(() => setupChecklist.value.filter((item) => !item.done))
 const setupIncomplete = computed(() => setupIssues.value.length > 0)
@@ -242,7 +242,7 @@ const visibleFilterIds = computed(() => {
   return ids
 })
 
-// 匹配序号只对启用 Flow 编号：引擎按 ListEnabledBySource 只评估启用 Flow，停用 Flow 不占位。
+// 匹配序号只对启用转发规则编号：引擎按 ListEnabledBySource 只评估启用转发规则，停用转发规则不占位。
 const ruleOrderBySource = computed(() => {
   const orderMap = new Map<number, Map<number, number>>()
   for (const source of sources.value) {
@@ -393,7 +393,7 @@ const draftSourceNodes = computed<CanvasNodeInput<SourceNodeData>[]>(() =>
       stateClass: draftStateClass(node.id),
       data: {
         name: source?.name ?? (node.ref_id ? `来源 #${node.ref_id}` : '请选择来源'),
-        typeLabel: source ? sourceTypeLabel(source) : 'Source 占位',
+        typeLabel: source ? sourceTypeLabel(source) : '来源占位',
         accountLabel: source ? sourceAccountLabel(source) : '未绑定监听源',
         runtimeLabel: source ? sourceRuntimeLabel(source) : '保存前请绑定真实来源',
         enabled: source?.enabled ?? false,
@@ -520,8 +520,8 @@ function confirmDiscardDraft(): Promise<boolean> {
   if (!editorActive.value || !flowDraftDirty.value) return Promise.resolve(true)
   return new Promise((resolve) => {
     dialog.warning({
-      title: '放弃未保存的 Flow 草稿？',
-      content: '当前 Flow 有未保存修改。继续操作会丢弃这些草稿内容。',
+      title: '放弃未保存的转发规则草稿？',
+      content: '当前转发规则有未保存修改。继续操作会丢弃这些草稿内容。',
       positiveText: '放弃草稿',
       negativeText: '继续编辑',
       onPositiveClick: () => resolve(true),
@@ -692,7 +692,7 @@ async function saveFlow(): Promise<boolean> {
     const body = flowBodyOf(flowDraft.value)
     if (!body) return false
     const saved = flowDraft.value.id ? await flowsApi.update(flowDraft.value.id, body) : await flowsApi.create(body)
-    message.success('Flow 已保存')
+    message.success('转发规则已保存')
     activeFlowId.value = saved.id
     flowDraft.value = cloneFlow(saved)
     replaceFlowCache(saved)
@@ -705,7 +705,7 @@ async function saveFlow(): Promise<boolean> {
   } catch (e) {
     flowError.value = errText(e)
     flowSavedHint.value = '保存失败'
-    message.error('保存 Flow 失败：' + flowError.value)
+    message.error('保存转发规则失败：' + flowError.value)
     return false
   } finally {
     flowSaving.value = false
@@ -714,10 +714,10 @@ async function saveFlow(): Promise<boolean> {
 
 async function persistFlowToggle(patch: Partial<Pick<Flow, 'enabled' | 'stop_on_match'>>): Promise<boolean> {
   const draft = flowDraft.value
-  if (!draft?.id) return true // 新建 Flow 尚未落库：仅本地切换，保存时随整体提交
+  if (!draft?.id) return true // 新建转发规则尚未落库：仅本地切换，保存时随整体提交
   const saved = flows.value.find((item) => item.id === draft.id)
   if (!saved) {
-    flowError.value = 'Flow 数据未加载，请刷新后重试'
+    flowError.value = '转发规则数据未加载，请刷新后重试'
     flowSavedHint.value = '保存失败'
     return false
   }
@@ -774,11 +774,11 @@ async function deleteFlow() {
   if (!(await confirmDiscardDraft())) return
   try {
     await flowsApi.remove(flowDraft.value.id)
-    message.success('Flow 已删除')
+    message.success('转发规则已删除')
     resetEditorState()
     await reloadFlowData()
   } catch (e) {
-    message.error('删除 Flow 失败：' + errText(e))
+    message.error('删除转发规则失败：' + errText(e))
   }
 }
 
@@ -867,14 +867,14 @@ onBeforeUnmount(() => {
   <div class="flow-page">
     <PageHeader
       title="转发编排"
-      desc="资源关系概览不表示执行顺序；选中 Flow 查看真实分支与只读预演，开关操作自动保存"
+      desc="资源关系概览不表示执行顺序；选中转发规则查看真实分支与只读预演，开关操作自动保存"
       icon="flow"
     >
       <template #actions>
         <NButton secondary :disabled="!inspectedFlow" @click="showExecution = true">真实结构 / 预演</NButton>
         <NButton type="primary" @click="openCreateRule">
           <template #icon><ClayIcon name="plus" :size="16" /></template>
-          {{ selection && selection.kind !== 'rule' ? '沿选中项建 Flow' : '新建 Flow' }}
+          {{ selection && selection.kind !== 'rule' ? '沿选中项建转发规则' : '新建转发规则' }}
         </NButton>
         <NButton secondary :loading="loading" @click="refresh">
           <template #icon><ClayIcon name="refresh" :size="16" /></template>
@@ -894,7 +894,7 @@ onBeforeUnmount(() => {
 
     <section class="board-bar">
       <template v-if="!editorActive">
-        <NInput v-model:value="keyword" clearable size="small" class="bar-search" placeholder="搜索来源、Flow、渠道" />
+        <NInput v-model:value="keyword" clearable size="small" class="bar-search" placeholder="搜索来源、转发规则、渠道" />
         <NCheckbox v-model:checked="onlyWarnings">只看异常</NCheckbox>
         <NCheckbox v-model:checked="showUnusedNodes">
           未接入资源
@@ -905,10 +905,10 @@ onBeforeUnmount(() => {
           模板：{{ templateFilterName }}
         </NTag>
         <div class="bar-stats">
-          <span title="已关联 Flow / 全部来源">来源 {{ stats.linkedSources }}/{{ stats.totalSources }}</span>
-          <span title="启用 / 全部 Flow">Flow {{ stats.enabledRules }}/{{ stats.totalRules }}</span>
+          <span title="已关联转发规则 / 全部来源">来源 {{ stats.linkedSources }}/{{ stats.totalSources }}</span>
+          <span title="启用 / 全部转发规则">转发规则 {{ stats.enabledRules }}/{{ stats.totalRules }}</span>
           <span title="启用 / 全部渠道">渠道 {{ stats.enabledSinks }}/{{ stats.totalSinks }}</span>
-          <span v-if="warningCount" class="stat-warn" title="来源与 Flow 诊断">异常 {{ warningCount }}</span>
+          <span v-if="warningCount" class="stat-warn" title="来源与转发规则诊断">异常 {{ warningCount }}</span>
           <button
             v-if="stats.totalTemplates === 0"
             type="button"
@@ -928,7 +928,7 @@ onBeforeUnmount(() => {
           :value="activeFlowId"
           :options="flowOptions"
           clearable
-          placeholder="选择已有 Flow"
+          placeholder="选择已有转发规则"
           @update:value="onFlowSelect"
         />
         <NButton size="small" secondary @click="newFlow">新建</NButton>
@@ -980,7 +980,7 @@ onBeforeUnmount(() => {
           @node-position="moveDraftNode"
         />
 
-        <NEmpty v-else-if="editorActive" description="这个 Flow 还没有节点">
+        <NEmpty v-else-if="editorActive" description="这个转发规则还没有节点">
           <template #extra>
             <NButton type="primary" @click="addSourceNode">先添加一个来源节点</NButton>
           </template>
@@ -1006,12 +1006,12 @@ onBeforeUnmount(() => {
             <NSpace>
               <NButton v-if="boardFilterActive" secondary @click="clearBoardFilters">清除筛选</NButton>
               <NButton v-else secondary @click="showUnusedNodes = true">显示未接入资源</NButton>
-              <NButton type="primary" @click="openCreateRule">新建 Flow</NButton>
+              <NButton type="primary" @click="openCreateRule">新建转发规则</NButton>
             </NSpace>
           </template>
         </NEmpty>
 
-        <NEmpty v-else-if="!editorActive" description="还没有可编排的来源、Flow 或渠道">
+        <NEmpty v-else-if="!editorActive" description="还没有可编排的来源、转发规则或渠道">
           <template #extra>
             <NSpace>
               <NButton @click="go('accounts')">去配置账号</NButton>
@@ -1042,20 +1042,20 @@ onBeforeUnmount(() => {
 
       <aside v-else class="flow-editor-panel">
         <header class="editor-head">
-          <span class="eyebrow">Flow 编辑</span>
-          <strong>{{ flowDraft?.name || '新 Flow' }}</strong>
+          <span class="eyebrow">转发规则编辑</span>
+          <strong>{{ flowDraft?.name || '新转发规则' }}</strong>
         </header>
 
         <section class="editor-section">
           <div class="editor-grid">
-            <NInput v-if="flowDraft" v-model:value="flowDraft.name" placeholder="Flow 名称" />
+            <NInput v-if="flowDraft" v-model:value="flowDraft.name" placeholder="转发规则名称" />
             <NInputNumber v-if="flowDraft" v-model:value="flowDraft.priority" placeholder="优先级" />
           </div>
           <div class="editor-switches">
             <NSwitch v-if="flowDraft" :value="flowDraft.enabled" :loading="flowSaving" @update:value="updateDraftEnabled" />
             <span>启用</span>
             <NSwitch v-if="flowDraft" :value="flowDraft.stop_on_match" :loading="flowSaving" @update:value="updateDraftStopOnMatch" />
-            <span>命中后停止后续 Flow</span>
+            <span>命中后停止后续转发规则</span>
           </div>
         </section>
 
@@ -1180,12 +1180,12 @@ onBeforeUnmount(() => {
         </section>
       </aside>
     </div>
-    <NModal v-model:show="showExecution" preset="card" title="真实 Flow 结构与只读预演" :style="{ width: 'min(1100px, calc(100vw - 24px))' }">
+    <NModal v-model:show="showExecution" preset="card" title="真实转发规则结构与只读预演" :style="{ width: 'min(1100px, calc(100vw - 24px))' }">
       <NTabs v-if="inspectedFlow" type="line">
         <NTabPane name="graph" tab="真实执行结构"><FlowTopology :flow="inspectedFlow" :filters="filters" :sources="sources" :sinks="sinks" /></NTabPane>
         <NTabPane name="preview" tab="全链路模拟"><FlowPreviewPanel :key="inspectedFlow.id" :flow="inspectedFlow" :sources="sources" /></NTabPane>
       </NTabs>
-      <NEmpty v-else description="请先选中一个 Flow" />
+      <NEmpty v-else description="请先选中一个转发规则" />
     </NModal>
   </div>
 </template>

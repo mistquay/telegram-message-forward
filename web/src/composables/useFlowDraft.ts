@@ -4,7 +4,7 @@ import type { CanvasConnection, CanvasEdgeInput } from '@/components/flow/types'
 import type { Flow, FlowNode, FlowNodeType } from '@/types'
 import { cloneConditions } from '@/utils/filterConditions'
 
-// 深拷贝 Flow 作为可编辑草稿，并补齐编辑器需要的可变字段。
+// 深拷贝转发规则作为可编辑草稿，并补齐编辑器需要的可变字段。
 export function cloneFlow(flow: Flow): Flow {
   const copy = JSON.parse(JSON.stringify(flow)) as Flow
   for (const node of copy.nodes) {
@@ -90,7 +90,7 @@ export function useFlowDraft({ createEmptyDraft, message }: UseFlowDraftOptions)
     rememberFlowDraftBaseline()
   }
 
-  // 开关类改动只把开关字段本身落库：以「已保存」的 Flow 结构为底再打补丁，
+  // 开关类改动只把开关字段本身落库：以「已保存」的转发规则结构为底再打补丁，
   // 避免把草稿里未保存的节点/连线一起静默提交（结构改动仍需显式点保存）。
   function patchDraftBaseline(patch: Partial<Pick<Flow, 'enabled' | 'stop_on_match'>>) {
     const base = JSON.parse(flowDraftBaseline.value) as ReturnType<typeof flowBodyOf>

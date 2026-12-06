@@ -81,7 +81,7 @@ const columns: DataTableColumns<Template> = [
   { title: '名称', key: 'name', ellipsis: { tooltip: true } },
   { title: '格式', key: 'format', width: 110 },
   {
-    title: '关联 Flow',
+    title: '关联转发规则',
     key: 'rules',
     width: 110,
     render: (row) => {
@@ -90,7 +90,7 @@ const columns: DataTableColumns<Template> = [
       return h(
         NButton,
         { text: true, type: 'primary', onClick: () => goToFlow(row.id) },
-        { default: () => `${count} 个 Flow` },
+        { default: () => `${count} 个转发规则` },
       )
     },
   },
@@ -115,7 +115,7 @@ onMounted(load)
 
 <template>
   <NSpace vertical size="large">
-    <PageHeader title="渲染模板" desc="定义消息渲染模板，供 Flow 目标节点复用" icon="templates">
+    <PageHeader title="渲染模板" desc="定义消息渲染模板，供转发规则目标节点复用" icon="templates">
       <template #actions>
         <NButton type="primary" @click="openCreate">
           <template #icon><ClayIcon name="plus" :size="16" /></template>

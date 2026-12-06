@@ -1,4 +1,4 @@
-// Flow 新建模板与线性默认骨架（纯前端预置 graph，不改变 AI/Flow 双线）。
+// 转发规则新建模板与线性默认骨架（纯前端预置 graph，不改变 AI/转发规则双线）。
 import type { Flow, FlowEdge, FlowNode, FlowNodeConfig } from '@/types'
 
 export type FlowTemplateId = 'linear' | 'keyword' | 'template_delivery' | 'multi_source'
@@ -52,7 +52,7 @@ function edge(from: number, to: number): FlowEdge {
   return { id: 0, from_node_id: from, to_node_id: to }
 }
 
-/** 默认线性骨架：Source 占位 → Filter → Target 占位。 */
+/** 默认线性骨架：来源占位 → Filter → Target 占位。 */
 export function buildLinearSkeleton(opts?: {
   name?: string
   sourceId?: number | null
@@ -69,7 +69,7 @@ export function buildLinearSkeleton(opts?: {
   const target = node(-3, 'target', { x: 600, y: 120 }, sinkId ? { ref_id: sinkId } : {})
   return {
     id: 0,
-    name: opts?.name ?? '新 Flow',
+    name: opts?.name ?? '新转发规则',
     enabled: true,
     priority: 0,
     stop_on_match: false,

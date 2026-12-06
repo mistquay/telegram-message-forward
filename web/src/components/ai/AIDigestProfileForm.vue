@@ -112,7 +112,7 @@ const promptVariables = [
   { token: '{{window_start}}', label: '窗口开始', desc: '本次整理窗口的开始时间。' },
   { token: '{{window_end}}', label: '窗口结束', desc: '本次整理窗口的结束时间。' },
   { token: '{{message_count}}', label: '消息数量', desc: '最终纳入 Prompt 的消息条数。' },
-  { token: '{{source_list}}', label: '来源列表', desc: '所选 Source 的名称列表。' },
+  { token: '{{source_list}}', label: '来源列表', desc: '所选来源的名称列表。' },
   { token: '{{output_format}}', label: 'AI 输出格式', desc: '由下方「AI 输出格式」选择项决定。' },
   { token: '{{output_template}}', label: '输出结构模板', desc: '由「输出结构」区选择共享模板或自定义。' },
 ]

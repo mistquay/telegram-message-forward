@@ -1,17 +1,32 @@
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, provide, shallowRef, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import type { MenuOption } from 'naive-ui'
+import type { DropdownOption, MenuOption } from 'naive-ui'
 import { darkTheme } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
 import ClayIcon from '@/components/ClayIcon.vue'
+import { PAGE_HEADER_COMPACT } from '@/components/pageHeaderContext'
 import { clayDark, clayLight } from '@/theme/clay'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 
-const dark = shallowRef(false)
+// 主题：用户选过就记住，否则跟随系统。
+const THEME_KEY = 'tmf-theme'
+function initialDark(): boolean {
+  const saved = localStorage.getItem(THEME_KEY)
+  if (saved === 'dark' || saved === 'light') return saved === 'dark'
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+}
+const dark = shallowRef(initialDark())
+function toggleTheme() {
+  dark.value = !dark.value
+  localStorage.setItem(THEME_KEY, dark.value ? 'dark' : 'light')
+}
+
+// 页面名统一显示在顶栏，页面内的 PageHeader 只保留说明与操作按钮。
+provide(PAGE_HEADER_COMPACT, true)
 const collapsed = shallowRef(false)
 const drawerOpen = shallowRef(false)
 const isMobile = shallowRef(false)
@@ -21,13 +36,17 @@ const themeOverrides = computed(() => (dark.value ? clayDark : clayLight))
 const isLoginRoute = computed(() => route.name === 'login')
 const activeKey = computed(() => route.name as string)
 const currentTitle = computed(() => (route.meta.title as string) ?? '')
-const showTopTitle = computed(() => route.name === 'dashboard')
 
-const authTag = computed(() => {
-  if (auth.devNoAuth) return { text: '开发免鉴权', dot: '#ef9a4c' }
-  if (auth.authenticated) return { text: '已登录', dot: '#2fb896' }
-  return { text: '未登录', dot: '#ef9a4c' }
-})
+const userOptions = computed<DropdownOption[]>(() => [
+  { label: '账户与安全', key: 'settings', icon: icon('key') },
+  { type: 'divider', key: 'd1' },
+  { label: '退出登录', key: 'logout', icon: icon('logout') },
+])
+
+function handleUser(key: string) {
+  if (key === 'settings') void router.push({ name: 'settings' })
+  if (key === 'logout') void logout()
+}
 
 let mq: MediaQueryList | null = null
 
@@ -40,32 +59,29 @@ watch(
 )
 
 function icon(name: string) {
-  return () => h(ClayIcon, { name })
+  return () => h(ClayIcon, { name, size: 18 })
 }
 
+// 菜单只保留顶层入口：投递记录、过滤器、模板、Telegram App 配置作为标签并入对应页面。
 const menuOptions: MenuOption[] = [
   {
-    type: 'group', label: '工作台', key: 'workspace', children: [
+    type: 'group', label: '日常', key: 'workspace', children: [
       { label: '概览', key: 'dashboard', icon: icon('dashboard') },
       { label: '消息中心', key: 'messages', icon: icon('messages') },
       { label: '转发编排', key: 'flow', icon: icon('flow') },
-      { label: '聊天归档', key: 'chat-archives', icon: icon('archive') },
-      { label: '投递记录', key: 'deliveries', icon: icon('deliveries') },
     ],
   },
   {
-    type: 'group', label: '资源管理', key: 'resources', children: [
-      { label: 'TG 账号', key: 'accounts', icon: icon('accounts') },
-      { label: 'Telegram 配置', key: 'telegram-config', icon: icon('telegram') },
+    type: 'group', label: '接入', key: 'resources', children: [
+      { label: 'Telegram 账号', key: 'accounts', icon: icon('accounts') },
       { label: '监听源', key: 'sources', icon: icon('sources') },
       { label: '目标渠道', key: 'sinks', icon: icon('sinks') },
     ],
   },
   {
-    type: 'group', label: '处理能力', key: 'processing', children: [
-      { label: '过滤器', key: 'filters', icon: icon('shield') },
-      { label: '渲染模板', key: 'templates', icon: icon('templates') },
+    type: 'group', label: '扩展', key: 'processing', children: [
       { label: 'AI 整理', key: 'ai-digests', icon: icon('ai') },
+      { label: '聊天归档', key: 'chat-archives', icon: icon('archive') },
     ],
   },
   {
@@ -149,23 +165,35 @@ async function logout() {
                 <button class="nav-toggle" type="button" aria-label="切换导航" @click="toggleNav">
                   <ClayIcon name="menu" :size="20" />
                 </button>
-                <div v-if="showTopTitle" class="route-heading">
-                  <span class="route-title">{{ currentTitle }}</span>
-                </div>
+                <h1 class="route-title">{{ currentTitle }}</h1>
               </div>
               <div class="top-actions">
-                <span class="auth-chip">
-                  <span class="dot" :style="{ background: authTag.dot }" />
-                  <span class="auth-text">{{ authTag.text }}</span>
-                </span>
-                <NSwitch v-model:value="dark" size="medium">
-                  <template #checked>暗</template>
-                  <template #unchecked>亮</template>
-                </NSwitch>
-                <NButton v-if="!auth.devNoAuth" size="small" secondary @click="logout">
-                  <template #icon><ClayIcon name="logout" :size="16" /></template>
-                  <span class="logout-text">退出</span>
-                </NButton>
+                <NTag v-if="auth.devNoAuth" size="small" type="warning" :bordered="false">免鉴权模式</NTag>
+                <NTooltip>
+                  <template #trigger>
+                    <button
+                      class="icon-btn"
+                      type="button"
+                      :aria-label="dark ? '切换到浅色' : '切换到深色'"
+                      @click="toggleTheme"
+                    >
+                      <ClayIcon :name="dark ? 'sun' : 'moon'" :size="18" />
+                    </button>
+                  </template>
+                  {{ dark ? '切换到浅色' : '切换到深色' }}
+                </NTooltip>
+                <NDropdown
+                  v-if="!auth.devNoAuth"
+                  trigger="click"
+                  placement="bottom-end"
+                  :options="userOptions"
+                  @select="handleUser"
+                >
+                  <button class="user-btn" type="button" aria-label="账号菜单">
+                    <span class="user-avatar"><ClayIcon name="user" :size="16" /></span>
+                    <span class="user-name">{{ auth.username || '管理员' }}</span>
+                  </button>
+                </NDropdown>
               </div>
             </NLayoutHeader>
 
@@ -425,12 +453,8 @@ async function logout() {
   transition-duration: 0.08s;
 }
 
-.route-heading {
-  min-width: 0;
-}
-
 .route-title {
-  display: block;
+  margin: 0;
   color: var(--clay-text);
   font-size: 17px;
   font-weight: 700;
@@ -439,27 +463,69 @@ async function logout() {
   white-space: nowrap;
 }
 
-.auth-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--clay-border);
+  border-radius: 10px;
   color: var(--clay-text-2);
-  background: var(--clay-surface-2);
-  box-shadow: var(--clay-inset-sm);
-  font-size: 13px;
-  font-weight: 600;
+  background: var(--clay-surface);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
+.icon-btn:hover {
+  color: var(--clay-primary);
+  border-color: var(--clay-border-strong);
+  background: var(--clay-surface-2);
+}
+
+.user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  max-width: 200px;
+  padding: 0 12px 0 4px;
+  border: 1px solid var(--clay-border);
+  border-radius: 999px;
+  color: var(--clay-text);
+  background: var(--clay-surface);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.user-btn:hover {
+  border-color: var(--clay-border-strong);
+  background: var(--clay-surface-2);
+}
+
+.user-avatar {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
+  color: var(--clay-primary);
+  background: var(--clay-primary-soft);
   flex-shrink: 0;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-btn:focus-visible,
+.user-btn:focus-visible {
+  outline: 2px solid var(--clay-primary);
+  outline-offset: 2px;
 }
 
 .content {
@@ -497,13 +563,12 @@ async function logout() {
     font-size: 16px;
   }
 
-  .auth-text,
-  .logout-text {
+  .user-name {
     display: none;
   }
 
-  .auth-chip {
-    padding: 0 8px;
+  .user-btn {
+    padding: 0 4px;
   }
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { messageTypeLabel } from '@/utils/labels'
 import type { MessageItem } from '@/types'
 import MessageDeliverySummary from './MessageDeliverySummary.vue'
 
@@ -10,7 +11,7 @@ function formatTime(value: string): string {
 }
 
 function preview(item: MessageItem): string {
-  return item.text?.trim() || `【${item.message_type || '未知'}消息】`
+  return item.text?.trim() || `【${messageTypeLabel(item.message_type)}消息】`
 }
 </script>
 
@@ -25,7 +26,7 @@ function preview(item: MessageItem): string {
         <div class="content-cell">
           <div class="message-preview">{{ preview(item) }}</div>
           <div class="message-meta">
-            <span>{{ item.message_type }}</span>
+            <span>{{ messageTypeLabel(item.message_type) }}</span>
             <span v-if="item.media.length">{{ item.media.length }} 个附件</span>
             <span>#{{ item.external_message_id }}</span>
           </div>

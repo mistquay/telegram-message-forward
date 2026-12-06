@@ -3,14 +3,14 @@ import type { Evaluation, NodeDecision } from '@/types'
 import ConditionResultTree from './ConditionResult.vue'
 import ConditionDetails from './ConditionDetails.vue'
 defineProps<{ evaluation?: Evaluation; node?: NodeDecision }>()
-const statuses: Record<string, string> = { passed: '通过', blocked: '被过滤', error: '处理异常', skipped: '未执行', no_flow: '无适用 Flow', matched: '已匹配目标', enqueued: '已入队（非投递成功）', not_enqueued: '未入队', deduplicated: '任务已存在（未重复入队）', rolled_back: '事务已回滚（未入队）', commit_unknown: '提交结果未确认，请核对关联任务' }
-const reasons: Record<string, string> = { dispatch_not_started: '投递事务未开始，没有创建新任务', sink_lookup_failed: '读取目标渠道状态失败', stop_on_match: '前一个 Flow 命中即停', path_not_reached: '路径未到达（上游拦截或来源不匹配）', filter_resolution_failed: '共享过滤器解析失败，本次不放行', evaluation_failed: '条件求值失败', enqueue_failed: '创建任务失败', target_deduplicated: '同一目标节点已处理', sink_disabled: '目标渠道已停用', edit_route_not_matched: '编辑内容未通过当前过滤或原路由已变更', dispatch_rolled_back: '任务或决策保存失败，事务已回滚，没有创建新投递任务', dispatch_commit_unknown: '数据库未确认事务提交结果；不能据此判断消息是否入队或送达，请核对任务' }
+const statuses: Record<string, string> = { passed: '通过', blocked: '被过滤', error: '处理异常', skipped: '未执行', no_flow: '无适用转发规则', matched: '已匹配目标', enqueued: '已入队（非投递成功）', not_enqueued: '未入队', deduplicated: '任务已存在（未重复入队）', rolled_back: '事务已回滚（未入队）', commit_unknown: '提交结果未确认，请核对关联任务' }
+const reasons: Record<string, string> = { dispatch_not_started: '投递事务未开始，没有创建新任务', sink_lookup_failed: '读取目标渠道状态失败', stop_on_match: '前一个转发规则命中即停', path_not_reached: '路径未到达（上游拦截或来源不匹配）', filter_resolution_failed: '共享过滤器解析失败，本次不放行', evaluation_failed: '条件求值失败', enqueue_failed: '创建任务失败', target_deduplicated: '同一目标节点已处理', sink_disabled: '目标渠道已停用', edit_route_not_matched: '编辑内容未通过当前过滤或原路由已变更', dispatch_rolled_back: '任务或决策保存失败，事务已回滚，没有创建新投递任务', dispatch_commit_unknown: '数据库未确认事务提交结果；不能据此判断消息是否入队或送达，请核对任务' }
 </script>
 
 <template>
   <div class="decisions">
     <template v-if="evaluation">
-      <NAlert v-if="evaluation.truncated" type="warning" :show-icon="false">执行详情超过大小上限，部分 Flow、节点、条件和配置快照已省略；处理结果与过滤器执行统计仍按完整执行结果记录。</NAlert>
+      <NAlert v-if="evaluation.truncated" type="warning" :show-icon="false">执行详情超过大小上限，部分转发规则、节点、条件和配置快照已省略；处理结果与过滤器执行统计仍按完整执行结果记录。</NAlert>
       <NSpace><NTag :type="evaluation.status === 'error' ? 'error' : 'info'">{{ statuses[evaluation.status] ?? evaluation.status }}</NTag><NText depth="3">求值 {{ evaluation.duration_us / 1000 }} ms</NText></NSpace>
       <NAlert v-if="evaluation.reason" :type="evaluation.status === 'error' ? 'error' : 'info'" :show-icon="false">{{ reasons[evaluation.reason] ?? evaluation.reason }}</NAlert>
       <details v-for="flow in evaluation.flows" :key="flow.id" open>

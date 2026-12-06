@@ -22,7 +22,7 @@ function point(id: number) { return positioned.value.find((n) => n.id === id) }
 <template>
   <div class="topology">
     <p>真实执行图：实线表示消息路径；串联过滤为 AND，分支汇合为 OR。同一目标只处理一次。共享过滤器是节点内条件引用，不是独立执行路径。</p>
-    <div class="graph-scroll"><svg :width="width" :height="height" role="img" aria-label="真实 Flow 执行结构">
+    <div class="graph-scroll"><svg :width="width" :height="height" role="img" aria-label="真实转发规则执行结构">
       <defs><marker id="flow-topology-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#70849a" /></marker></defs>
       <template v-for="edge in flow.edges" :key="`${edge.from_node_id}-${edge.to_node_id}`"><path v-if="point(edge.from_node_id) && point(edge.to_node_id)" :d="`M ${point(edge.from_node_id)!.x + 230} ${point(edge.from_node_id)!.y + 35} C ${point(edge.from_node_id)!.x + 250} ${point(edge.from_node_id)!.y + 35}, ${point(edge.to_node_id)!.x - 20} ${point(edge.to_node_id)!.y + 35}, ${point(edge.to_node_id)!.x} ${point(edge.to_node_id)!.y + 35}`" fill="none" stroke="#70849a" stroke-width="1.5" marker-end="url(#flow-topology-arrow)" /></template>
       <g v-for="n in positioned" :key="n.id" :transform="`translate(${n.x},${n.y})`"><title>{{ label(n) }}</title><rect width="230" height="72" rx="8" :class="n.type" /><text x="12" y="23" class="kind">{{ n.type }} #{{ n.id }} {{ flow.edges.filter((e) => e.to_node_id === n.id).length > 1 ? '· 汇合 OR' : '' }}</text><text x="12" y="48">{{ label(n).slice(0, 23) }}{{ label(n).length > 23 ? '…' : '' }}</text></g>

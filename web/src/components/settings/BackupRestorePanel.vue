@@ -20,7 +20,7 @@ const restoring = shallowRef(false)
 
 const countLabels: Record<string, string> = {
   telegram_apps: 'Telegram App', proxies: '代理', accounts: 'TG 账号', sources: '监听源', sinks: '目标渠道',
-  templates: '渲染模板', filters: '过滤器', flows: 'Flow', settings: '系统设置',
+  templates: '渲染模板', filters: '过滤器', flows: '转发规则', settings: '系统设置',
   ai_profiles: 'AI Profile', ai_output_templates: 'AI 输出模板',
 }
 

@@ -87,7 +87,7 @@ function cleanKeywords(c: ConditionConfig) { if (editedKeywords.delete(c)) c.con
         <NFormItem v-for="field in typeFields(item)" :key="field.key" :label="field.label" :required="field.required">
           <NSelect :value="list(item, field.key)" multiple filterable tag :options="(field.options ?? []).map((o) => ({ label: o.label, value: String(o.value) }))" @update:value="(v: string[]) => item.config[field.key] = v" />
         </NFormItem>
-        <p v-if="typeFields(item).length" class="hint">内置类型可直接选择；Source 自定义类型可手填，请从消息详情复制准确类型值。</p>
+        <p v-if="typeFields(item).length" class="hint">内置类型可直接选择；来源自定义类型可手填，请从消息详情复制准确类型值。</p>
         <template v-if="item.type.startsWith('keyword_') || item.type === 'regex'">
           <NFormItem label="检查范围">
             <NSelect :value="item.config.fields === undefined ? ['text'] : list(item, 'fields')" multiple :options="scopes" @update:value="(v: string[]) => item.config.fields = v" />

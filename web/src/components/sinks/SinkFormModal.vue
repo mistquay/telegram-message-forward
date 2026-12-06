@@ -315,7 +315,7 @@ async function submit() {
           </NFormItem>
           <template v-if="testMedia.enabled">
             <NAlert v-if="!publicMediaOptions.length" type="warning" :show-icon="false" class="sink-desc">
-              该渠道媒体需要本地二进制上传，当前配置测试只能验证文本；请通过真实 Flow 验证媒体链路。
+              该渠道媒体需要本地二进制上传，当前配置测试只能验证文本；请通过真实转发规则验证媒体链路。
             </NAlert>
             <template v-else>
               <NFormItem label="媒体类型" required>
