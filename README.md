@@ -50,10 +50,13 @@ services:
     stop_grace_period: 20s
     volumes:
       - ./configs:/app/configs:ro
-      - ./data:/app/data        # 媒体文件持久化
+      - tmf-data:/app/data      # 媒体文件持久化（命名卷）
+
+volumes:
+  tmf-data:
 ```
 
-镜像以非 root 用户（UID 65532）运行。Linux 上使用目录挂载时，请先让该用户可写：
+镜像以非 root 用户（UID 65532）运行。命名卷会自动继承镜像内目录的权限；如果改用宿主机目录挂载（例如沿用之前的 `./data:/app/data`），Linux 上需要先让该用户可写：
 
 ```bash
 mkdir -p configs data && sudo chown -R 65532:65532 configs data

@@ -55,7 +55,7 @@
 
 - [x] 数据库集成测试统一使用 `internal/storage/pgtest`：只连本机库、每个测试独立 schema，不再读取 `configs/config.yaml`。
 - [x] CI：gofmt、`go vet`、`go test -race`（挂 PostgreSQL 服务）、前端单测、govulncheck、dependabot。
-- [x] docker-compose 挂载 `./data`，`stop_grace_period: 20s`；镜像预建 nonroot 可写的 `/app/data`。
+- [x] docker-compose 以命名卷持久化 `/app/data`，`stop_grace_period: 20s`；镜像预建 nonroot 可写的 `/app/data`。
 - [x] 前端流式同步与归档下载统一 401 处理；页面专用依赖不再进入首屏预加载。
 
 **本轮未能本地验证、需在 CI 或部署时确认**

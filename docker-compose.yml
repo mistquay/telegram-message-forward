@@ -20,4 +20,8 @@ services:
       - "${TMF_HTTP_PORT:-8080}:8080"
     volumes:
       - ./configs:/app/configs:ro
-      - ./data:/app/data        # 本地媒体存储，容器重建后保留
+      # 本地媒体存储。命名卷继承镜像内目录的属主（非 root 用户 65532），无需手动授权。
+      - tmf-data:/app/data
+
+volumes:
+  tmf-data:
