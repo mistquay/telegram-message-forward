@@ -235,6 +235,7 @@ func saveDecision(ctx context.Context, repo decision.Repository, msg *domainmess
 // persistMedia 把 Source 下载到临时目录的媒体文件移入媒体存储，
 // 并把 LocalPath 更新为存储层路径。失败不阻断消息主链路。
 func (s *Service) persistMedia(ctx context.Context, msg *domainmessage.NormalizedMessage) {
+	s.dropUntrustedMediaRefs(msg)
 	if s.media == nil {
 		return
 	}
@@ -254,6 +255,35 @@ func (s *Service) persistMedia(ctx context.Context, msg *domainmessage.Normalize
 				"storage_key", m.StorageKey,
 				"err", err,
 			)
+		}
+	}
+}
+
+// dropUntrustedMediaRefs 清除不可信的本地文件引用。
+//
+// 本地路径与存储键只能由 Source 下载流程成对产生，且文件必须位于 Source 临时目录；
+// 不满足条件的引用（例如外部输入携带的路径）一律丢弃，只保留 URL 等描述字段。
+func (s *Service) dropUntrustedMediaRefs(msg *domainmessage.NormalizedMessage) {
+	if msg == nil {
+		return
+	}
+	for i := range msg.Media {
+		m := &msg.Media[i]
+		if m.LocalPath == "" && m.StorageKey == "" {
+			continue
+		}
+		if m.LocalPath != "" && m.StorageKey != "" &&
+			mediastore.ValidKey(m.StorageKey) &&
+			mediastore.IsWithinDir(mediastore.SourceTempDir(), m.LocalPath) {
+			continue
+		}
+		if s.log != nil {
+			s.log.Warn("丢弃不可信的媒体本地引用", "source_id", msg.SourceID, "media_index", i)
+		}
+		m.LocalPath = ""
+		m.StorageKey = ""
+		if m.DownloadStatus == "downloaded" {
+			m.DownloadStatus = ""
 		}
 	}
 }

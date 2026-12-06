@@ -145,3 +145,24 @@ func TestLocalCleanup(t *testing.T) {
 		t.Fatalf("删除归档后媒体前缀仍存在: %v", err)
 	}
 }
+
+func TestIsWithinDir(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "media")
+	cases := []struct {
+		p    string
+		want bool
+	}{
+		{filepath.Join(root, "a", "b.jpg"), true},
+		{filepath.Join(root, "..file"), true},
+		{root, false},
+		{filepath.Join(root, "..", "x"), false},
+		{filepath.Join(root+"-evil", "x"), false},
+		{"relative/x", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := IsWithinDir(root, c.p); got != c.want {
+			t.Fatalf("IsWithinDir(%q, %q)=%v, want %v", root, c.p, got, c.want)
+		}
+	}
+}

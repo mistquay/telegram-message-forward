@@ -133,9 +133,44 @@ type incomingPayload struct {
 	Timestamp      string                `json:"timestamp"`
 	OriginalURL    string                `json:"original_url"`
 	Links          []domainmessage.Link  `json:"links"`
-	Media          []domainmessage.Media `json:"media"`
+	Media          []incomingMedia       `json:"media"`
 	MessageType    string                `json:"message_type"`
 	SenderPeerType string                `json:"sender_peer_type"`
+}
+
+// incomingMedia 是外部请求可提交的媒体描述。
+// 只接受 URL 与元信息；本地路径、存储键、下载状态属于服务端内部字段，不允许外部写入。
+type incomingMedia struct {
+	Type      string `json:"type"`
+	URL       string `json:"url"`
+	RemoteURL string `json:"remote_url"`
+	FileName  string `json:"file_name"`
+	MimeType  string `json:"mime_type"`
+	Size      int64  `json:"size"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+	Caption   string `json:"caption"`
+}
+
+func toDomainMedia(in []incomingMedia) []domainmessage.Media {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domainmessage.Media, 0, len(in))
+	for _, m := range in {
+		out = append(out, domainmessage.Media{
+			Type:      m.Type,
+			URL:       m.URL,
+			RemoteURL: m.RemoteURL,
+			FileName:  m.FileName,
+			MimeType:  m.MimeType,
+			Size:      m.Size,
+			Width:     m.Width,
+			Height:    m.Height,
+			Caption:   m.Caption,
+		})
+	}
+	return out
 }
 
 func normalize(src *domainsource.Source, payload incomingPayload, raw []byte) *domainmessage.NormalizedMessage {
@@ -153,7 +188,7 @@ func normalize(src *domainsource.Source, payload incomingPayload, raw []byte) *d
 		SenderID:          payload.SenderID,
 		SenderName:        senderName,
 		Text:              payload.Text,
-		Media:             payload.Media,
+		Media:             toDomainMedia(payload.Media),
 		Links:             payload.Links,
 		OriginalURL:       payload.OriginalURL,
 		RawPayload:        raw,

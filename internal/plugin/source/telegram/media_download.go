@@ -12,6 +12,7 @@ import (
 	"github.com/gotd/td/tg"
 
 	domainmessage "telegram-message-forward/internal/domain/message"
+	"telegram-message-forward/internal/infra/mediastore"
 )
 
 // 下载上限内置默认值；正式值由设置页/配置文件通过 Deps.DownloadPolicy 提供。
@@ -116,7 +117,7 @@ func downloadMessageMedia(ctx context.Context, client *gotdtelegram.Client, keyN
 
 	now := time.Now().UTC()
 	storageKey := mediaStorageKey(keyNamespace, msg.ID, 0, *item)
-	localPath := filepath.Join(os.TempDir(), "telegram-message-forward", "media", filepath.FromSlash(storageKey))
+	localPath := filepath.Join(mediastore.SourceTempDir(), filepath.FromSlash(storageKey))
 	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 		item.DownloadStatus = "failed"
 		item.DownloadError = err.Error()

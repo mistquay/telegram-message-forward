@@ -64,6 +64,24 @@ func ValidKey(key string) bool {
 	return true
 }
 
+// SourceTempDir 返回 Source 下载媒体使用的临时根目录。
+// ingest 只收编位于此目录下的文件，其他来源给出的本地路径一律不信任。
+func SourceTempDir() string {
+	return filepath.Join(os.TempDir(), "telegram-message-forward", "media")
+}
+
+// IsWithinDir 判断 p 清理后是否位于 dir 之内（不含 dir 本身）。
+func IsWithinDir(dir, p string) bool {
+	if dir == "" || p == "" || !filepath.IsAbs(p) {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(p))
+	if err != nil || rel == "." || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // moveFile 移动文件；跨卷 rename 失败时退化为复制后删除源文件。
 func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
