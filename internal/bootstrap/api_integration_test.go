@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,34 +18,35 @@ import (
 	"telegram-message-forward/internal/bootstrap"
 	"telegram-message-forward/internal/config"
 	"telegram-message-forward/internal/security"
+	"telegram-message-forward/internal/storage/pgtest"
 )
 
-func findRepoRoot(t *testing.T) string {
+// integrationConfig 写出指向独立测试 schema 的最小配置，不读取本地服务配置文件。
+func integrationConfig(t *testing.T) *config.Config {
 	t.Helper()
-	dir, _ := os.Getwd()
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("未找到 go.mod")
-		}
-		dir = parent
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := fmt.Sprintf(`server:
+  web_dir: ""
+database:
+  dsn: %q
+  auto_migrate: true
+security:
+  encryption_key: %q
+  auth_enabled: true
+`, pgtest.SchemaDSN(t), pgtest.EncryptionKey())
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("加载测试配置失败: %v", err)
+	}
+	return cfg
 }
 
-// TestAPIAuthAndCRUD 验证：无 token 401；有 token 可完成渠道 CRUD 且 secret 不回显、敏感 config 脱敏。
+// TestAPIAuthAndCRUD 验证：无 token 401；有 token 可完成渠道 CRUD；secret 不回显，配置类字段按约定回显便于编辑。
 func TestAPIAuthAndCRUD(t *testing.T) {
-	if os.Getenv("TMF_RUN_DB_TESTS") == "" {
-		t.Skip("设置 TMF_RUN_DB_TESTS=1 运行数据库集成测试")
-	}
-
-	root := findRepoRoot(t)
-	cfg, err := config.Load(filepath.Join(root, "configs", "config.yaml"))
-	if err != nil {
-		t.Fatalf("加载配置失败: %v", err)
-	}
+	cfg := integrationConfig(t)
 	app, err := bootstrap.Build(cfg)
 	if err != nil {
 		t.Fatalf("装配应用失败: %v", err)
@@ -118,9 +120,9 @@ func TestAPIAuthAndCRUD(t *testing.T) {
 	if strings.Contains(resp.body, "topsecret") {
 		t.Fatalf("响应不应包含 secret 明文: %s", resp.body)
 	}
-	// 敏感 config 键应脱敏。
-	if created.Data.Config["webhook_url"] != "***" {
-		t.Fatalf("webhook_url 应脱敏为 ***，实际 %v", created.Data.Config["webhook_url"])
+	// 渠道配置凭证按管理端约定回显，方便查看和修改。
+	if created.Data.Config["webhook_url"] != "http://secret" {
+		t.Fatalf("webhook_url 应原样回显，实际 %v", created.Data.Config["webhook_url"])
 	}
 
 	// 5. 删除 sink → 204

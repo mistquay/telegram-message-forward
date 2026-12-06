@@ -44,9 +44,9 @@ func DSN(t testing.TB) string {
 	return raw
 }
 
-// Open 创建独立 schema、执行全部正式迁移，并返回 search_path 指向该 schema 的连接。
-// 测试结束时删除 schema。连接池可并发使用，适合验证锁与并发语义。
-func Open(t testing.TB) *gorm.DB {
+// SchemaDSN 创建独立 schema 并执行全部正式迁移，返回 search_path 指向该 schema 的连接地址。
+// 测试结束时删除 schema。适合需要按配置自行建立连接的场景（例如完整装配应用）。
+func SchemaDSN(t testing.TB) string {
 	t.Helper()
 	raw := DSN(t)
 	admin := open(t, raw)
@@ -60,26 +60,41 @@ func Open(t testing.TB) *gorm.DB {
 	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatalf("创建测试 schema 失败: %v", err)
 	}
-
-	u, _ := url.Parse(raw)
-	q := u.Query()
-	q.Set("search_path", schema+",public")
-	u.RawQuery = q.Encode()
-	db := open(t, u.String())
-	sqlDB, _ := db.DB()
 	t.Cleanup(func() {
-		_ = sqlDB.Close()
 		cleanup := open(t, raw)
 		if c, err := cleanup.DB(); err == nil {
 			_ = cleanup.Exec("DROP SCHEMA IF EXISTS " + schema + " CASCADE").Error
 			_ = c.Close()
 		}
 	})
+
+	u, _ := url.Parse(raw)
+	q := u.Query()
+	q.Set("search_path", schema+",public")
+	u.RawQuery = q.Encode()
+	dsn := u.String()
+
+	db := open(t, dsn)
+	sqlDB, _ := db.DB()
+	defer sqlDB.Close()
 	if err := migrate.Run(context.Background(), sqlDB, "up"); err != nil {
 		t.Fatalf("执行迁移失败: %v", err)
 	}
+	return dsn
+}
+
+// Open 创建已迁移的独立 schema，并返回连接。连接池可并发使用，适合验证锁与并发语义。
+func Open(t testing.TB) *gorm.DB {
+	t.Helper()
+	db := open(t, SchemaDSN(t))
+	sqlDB, _ := db.DB()
+	// 注册在 schema 清理之后执行（Cleanup 后进先出），先关闭连接再删除 schema。
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db
 }
+
+// EncryptionKey 返回测试用的 32 字节加密主密钥。
+func EncryptionKey() string { return "tmf-integration-test-key-32bytes" }
 
 func open(t testing.TB, dsn string) *gorm.DB {
 	t.Helper()

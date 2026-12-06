@@ -17,19 +17,17 @@ import (
 
 	domainadmin "telegram-message-forward/internal/domain/admin"
 	"telegram-message-forward/internal/storage/model"
+	"telegram-message-forward/internal/storage/pgtest"
 	"telegram-message-forward/internal/storage/repository"
 )
 
 // 只连接显式指定的本机测试数据库，并为每个测试创建独立 schema；不读取项目真实配置。
 func adminTestDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
-	raw := os.Getenv("TMF_AUTH_TEST_DSN")
-	if raw == "" {
-		t.Skip("设置 TMF_AUTH_TEST_DSN 为本机 PostgreSQL URL 运行认证仓储集成测试")
-	}
+	raw := pgtest.DSN(t)
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "postgres" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") {
-		t.Fatal("认证集成测试只允许显式指定本机 postgres:// URL")
+	if err != nil {
+		t.Fatal(err)
 	}
 	open := func(dsn string) *gorm.DB {
 		t.Helper()

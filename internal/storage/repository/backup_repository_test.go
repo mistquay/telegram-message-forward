@@ -3,16 +3,13 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"gorm.io/datatypes"
 
-	"telegram-message-forward/internal/config"
 	"telegram-message-forward/internal/infra/crypto"
-	"telegram-message-forward/internal/storage"
 	"telegram-message-forward/internal/storage/model"
+	"telegram-message-forward/internal/storage/pgtest"
 )
 
 func TestRemapJSONIDs(t *testing.T) {
@@ -27,32 +24,8 @@ func TestRemapJSONIDs(t *testing.T) {
 }
 
 func TestBackupRoundTripInTransaction(t *testing.T) {
-	if os.Getenv("TMF_RUN_DB_TESTS") == "" {
-		t.Skip("设置 TMF_RUN_DB_TESTS=1 运行数据库集成测试")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("未找到 go.mod")
-		}
-		dir = parent
-	}
-	cfg, err := config.Load(filepath.Join(dir, "configs", "config.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := storage.Open(cfg.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cipher, err := crypto.NewCipher([]byte(cfg.Security.EncryptionKey))
+	db := pgtest.Open(t)
+	cipher, err := crypto.NewCipher([]byte(pgtest.EncryptionKey()))
 	if err != nil {
 		t.Fatal(err)
 	}

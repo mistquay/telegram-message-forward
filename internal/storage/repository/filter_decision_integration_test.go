@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -33,6 +31,7 @@ import (
 	"telegram-message-forward/internal/infra/crypto"
 	"telegram-message-forward/internal/storage/migrate"
 	"telegram-message-forward/internal/storage/model"
+	"telegram-message-forward/internal/storage/pgtest"
 	"telegram-message-forward/internal/storage/repository"
 )
 
@@ -148,14 +147,7 @@ func TestFilterBackupDatabaseRoundTrip(t *testing.T) {
 // This test never reads production config. Each run owns a fresh isolated schema.
 func filterTestDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
-	raw := os.Getenv("TMF_FILTER_TEST_DSN")
-	if raw == "" {
-		t.Skip("设置 TMF_FILTER_TEST_DSN 为独立本机 PostgreSQL URL 运行过滤集成测试")
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "postgres" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") {
-		t.Fatal("过滤集成测试只允许显式指定本机 postgres:// URL")
-	}
+	raw := pgtest.DSN(t)
 	admin, err := gorm.Open(postgres.New(postgres.Config{DSN: raw, PreferSimpleProtocol: true}), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatalf("连接隔离测试数据库失败: %v", err)

@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,31 +26,12 @@ import (
 	"telegram-message-forward/internal/flowengine"
 	"telegram-message-forward/internal/infra/clock"
 	"telegram-message-forward/internal/infra/crypto"
-	"telegram-message-forward/internal/storage"
+	"telegram-message-forward/internal/storage/pgtest"
 	"telegram-message-forward/internal/storage/repository"
 	tmpl "telegram-message-forward/internal/template"
 
 	_ "telegram-message-forward/internal/plugin/sink/webhook"
 )
-
-// findRepoRoot 向上查找包含 go.mod 的目录。
-func findRepoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("未找到 go.mod")
-		}
-		dir = parent
-	}
-}
 
 type pipelineEnv struct {
 	db         *gorm.DB
@@ -67,24 +46,13 @@ type pipelineEnv struct {
 
 func setupPipeline(t *testing.T) *pipelineEnv {
 	t.Helper()
-	if os.Getenv("TMF_RUN_DB_TESTS") == "" {
-		t.Skip("设置 TMF_RUN_DB_TESTS=1 运行数据库集成测试")
-	}
-
-	root := findRepoRoot(t)
-	cfg, err := config.Load(filepath.Join(root, "configs", "config.yaml"))
-	if err != nil {
-		t.Fatalf("加载配置失败: %v", err)
-	}
-
-	cipher, err := crypto.NewCipher([]byte(cfg.Security.EncryptionKey))
+	// 使用独立 schema，不读取服务配置文件，避免误连生产库。
+	db := pgtest.Open(t)
+	cipher, err := crypto.NewCipher([]byte(pgtest.EncryptionKey()))
 	if err != nil {
 		t.Fatalf("初始化加密失败: %v", err)
 	}
-	db, err := storage.Open(cfg.Database)
-	if err != nil {
-		t.Fatalf("连接数据库失败: %v", err)
-	}
+	dispatchCfg := config.DispatchConfig{WorkerCount: 1, PollInterval: time.Second, VisibilityTimeout: 5 * time.Minute, MaxAttempts: 3}
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	clk := clock.System{}
@@ -100,9 +68,9 @@ func setupPipeline(t *testing.T) *pipelineEnv {
 
 	flowEngine := flowengine.NewEngine(flowengine.WithFilterResolver(filters))
 	renderer := tmpl.NewRenderer()
-	queue := dispatch.NewQueue(deliveries, cfg.Dispatch.MaxAttempts)
+	queue := dispatch.NewQueue(deliveries, dispatchCfg.MaxAttempts)
 	ingestSvc := appingest.NewService(messages, flows, flowEngine, queue, clk, log)
-	worker := dispatch.NewWorker("test-worker", cfg.Dispatch, deliveries, sinks, templates, messages, renderer, clk, log)
+	worker := dispatch.NewWorker("test-worker", dispatchCfg, deliveries, sinks, templates, messages, renderer, clk, log)
 
 	ctx := context.Background()
 	acc := &domainaccount.Account{Name: "it-account", PhoneNumber: "+10000000000", AppID: 1, Status: domainaccount.StatusInactive}
