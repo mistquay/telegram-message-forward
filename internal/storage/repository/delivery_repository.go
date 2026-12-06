@@ -549,6 +549,33 @@ GROUP BY dt.sink_id`
 	return out, nil
 }
 
+// HourlyTrendRow 是按小时聚合的投递数量。
+type HourlyTrendRow struct {
+	Hour    time.Time
+	Total   int64
+	Success int64
+	Failed  int64
+}
+
+// HourlyTrendSince 按小时统计 since 之后创建的投递任务（不含 cancelled），只返回有数据的小时。
+func (r *DeliveryRepository) HourlyTrendSince(ctx context.Context, since time.Time) ([]HourlyTrendRow, error) {
+	var rows []HourlyTrendRow
+	const q = `
+SELECT
+    date_trunc('hour', created_at) AS hour,
+    COUNT(*) AS total,
+    COUNT(*) FILTER (WHERE status = 'success') AS success,
+    COUNT(*) FILTER (WHERE status IN ('failed', 'dead')) AS failed
+FROM delivery_tasks
+WHERE created_at >= ? AND status <> 'cancelled'
+GROUP BY 1
+ORDER BY 1`
+	if err := r.db.WithContext(ctx).Raw(q, since).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 func (r *DeliveryRepository) deliveryStatusQuery(ctx context.Context, status domaindelivery.Status) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.DeliveryTask{})
 	if status != "" {

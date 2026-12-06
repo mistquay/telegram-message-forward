@@ -31,6 +31,19 @@ func (d DeliveryRepoStats) FailureTopSince(ctx context.Context, since time.Time,
 	return toBuckets(sRows), toBuckets(fRows), toBuckets(srcRows), nil
 }
 
+// HourlyTrendSince 实现 DeliveryTrend。
+func (d DeliveryRepoStats) HourlyTrendSince(ctx context.Context, since time.Time) ([]TrendPoint, error) {
+	rows, err := d.Repo.HourlyTrendSince(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TrendPoint, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, TrendPoint{Hour: r.Hour, Total: r.Total, Success: r.Success, Failed: r.Failed})
+	}
+	return out, nil
+}
+
 func toBuckets(rows []repository.FailureTopRow) []FailureBucket {
 	out := make([]FailureBucket, 0, len(rows))
 	for _, r := range rows {

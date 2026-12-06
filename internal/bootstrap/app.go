@@ -394,7 +394,18 @@ func Build(cfg *config.Config) (*App, error) {
 		Sinks:        sinks,
 		Flows:        flows,
 		TelegramApps: telegramApps,
-		AI:           appdashboard.AIDigestStats{Svc: aiDigestSvc},
+		Runners: func() []appdashboard.RunnerHealth {
+			statuses := tgPlugin.RunnerStatuses()
+			out := make([]appdashboard.RunnerHealth, 0, len(statuses))
+			for _, st := range statuses {
+				out = append(out, appdashboard.RunnerHealth{
+					AccountID: st.AccountID, Status: st.Status,
+					LastError: st.LastError, SourceCount: len(st.SourceIDs),
+				})
+			}
+			return out
+		},
+		AI: appdashboard.AIDigestStats{Svc: aiDigestSvc},
 		MediaURL: func(ctx context.Context) (bool, error) {
 			ms, _, _, err := settingsSvc.EffectiveMedia(ctx)
 			if err != nil {

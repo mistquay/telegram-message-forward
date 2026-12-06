@@ -47,9 +47,22 @@ func toDashboardSummaryDTO(s *appdashboard.Summary) gin.H {
 	if status == nil {
 		status = map[string]int64{}
 	}
+	trend := make([]gin.H, 0, len(s.Trend))
+	for _, p := range s.Trend {
+		trend = append(trend, gin.H{"hour": p.Hour, "total": p.Total, "success": p.Success, "failed": p.Failed})
+	}
+	issues := make([]gin.H, 0, len(s.AccountIssues))
+	for _, is := range s.AccountIssues {
+		issues = append(issues, gin.H{
+			"account_id": is.AccountID, "name": is.Name, "kind": is.Kind,
+			"message": is.Message, "source_count": is.SourceCount,
+		})
+	}
 	return gin.H{
-		"since_hours":  s.SinceHours,
-		"window_total": s.WindowTotal,
+		"trend":          trend,
+		"account_issues": issues,
+		"since_hours":    s.SinceHours,
+		"window_total":   s.WindowTotal,
 		"resources": gin.H{
 			"accounts": s.Resources.Accounts,
 			"sources":  s.Resources.Sources,
