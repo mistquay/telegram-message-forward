@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"telegram-message-forward/internal/dispatch"
 	"telegram-message-forward/internal/domain/decision"
@@ -105,7 +106,7 @@ func (s *Service) Ingest(ctx context.Context, msg *domainmessage.NormalizedMessa
 		}
 	}
 
-	return s.process(ctx, msg, false)
+	return s.processWithRetry(ctx, msg, false)
 }
 
 func (s *Service) ingestEdit(ctx context.Context, msg *domainmessage.NormalizedMessage) error {
@@ -131,7 +132,39 @@ func (s *Service) ingestEdit(ctx context.Context, msg *domainmessage.NormalizedM
 	if !result.Changed {
 		return nil
 	}
-	return s.process(ctx, msg, true)
+	return s.processWithRetry(ctx, msg, true)
+}
+
+// transientError 标记可重试的处理失败（数据库读取、入队事务），区别于配置错误等确定性失败。
+type transientError struct{ err error }
+
+func (e transientError) Error() string { return e.err.Error() }
+func (e transientError) Unwrap() error { return e.err }
+
+// processRetryDelays 是瞬时失败的重试间隔。总时长保持在秒级：处理在 Source 回调中同步执行，
+// 过长的等待会阻塞后续消息。
+var processRetryDelays = []time.Duration{200 * time.Millisecond, time.Second}
+
+// processWithRetry 对瞬时失败做有限重试。消息落库与投递任务创建均幂等，重跑是安全的。
+func (s *Service) processWithRetry(ctx context.Context, msg *domainmessage.NormalizedMessage, edit bool) error {
+	for i := 0; ; i++ {
+		err := s.process(ctx, msg, edit)
+		var transient transientError
+		if err == nil || !errors.As(err, &transient) || i >= len(processRetryDelays) {
+			if err != nil {
+				s.log.Error("消息处理失败", "message_id", msg.ID, "source_id", msg.SourceID, "attempts", i+1, "err", err)
+			}
+			return err
+		}
+		s.log.Warn("消息处理暂时失败，稍后重试", "message_id", msg.ID, "source_id", msg.SourceID, "attempt", i+1, "err", err)
+		timer := time.NewTimer(processRetryDelays[i])
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+	}
 }
 
 func (s *Service) evaluate(ctx context.Context, msg *domainmessage.NormalizedMessage) ([]domainflow.Match, decision.Evaluation, error) {
@@ -140,11 +173,12 @@ func (s *Service) evaluate(ctx context.Context, msg *domainmessage.NormalizedMes
 		return nil, result, nil
 	}
 	flows, err := s.flows.ListEnabledBySource(ctx, msg.SourceID)
-	if err != nil || len(flows) == 0 {
-		if err != nil {
-			result.Status, result.Reason = "error", "flow_load_failed"
-		}
-		return nil, result, err
+	if err != nil {
+		result.Status, result.Reason = "error", "flow_load_failed"
+		return nil, result, transientError{err}
+	}
+	if len(flows) == 0 {
+		return nil, result, nil
 	}
 	return s.flowEngine.EvaluateDetailed(ctx, msg, flows)
 }
@@ -188,10 +222,10 @@ func (s *Service) process(ctx context.Context, msg *domainmessage.NormalizedMess
 						}
 					}
 				}
-				err = errors.Join(err, saveDecision(ctx, s.decisions, msg, trigger, result))
+				err = transientError{errors.Join(err, saveDecision(ctx, s.decisions, msg, trigger, result))}
 			}
-		} else {
-			err = work(s.queue, s.decisions)
+		} else if workErr := work(s.queue, s.decisions); workErr != nil {
+			err = transientError{workErr}
 		}
 	} else {
 		err = errors.Join(err, saveDecision(ctx, s.decisions, msg, trigger, result))
